@@ -109,7 +109,7 @@ class TelegramIntegrationTest extends TestCase
         $this->assertSame(0, TelegramUpdate::query()->where('status', 'failed')->count());
     }
 
-    public function test_all_fourteen_commands_respond_for_a_member(): void
+    public function test_all_sixteen_commands_respond_for_a_member(): void
     {
         $this->fakeTelegram();
         $member = User::factory()->member()->create();
@@ -119,7 +119,7 @@ class TelegramIntegrationTest extends TestCase
             $this->assertSame('processed', $this->sendText($member, '/'.$command), $command);
             $this->assertGreaterThan($before, count($this->telegramCalls()), "/{$command} sent nothing");
         }
-        $this->assertCount(14, \App\Telegram\Router::COMMANDS);
+        $this->assertCount(16, \App\Telegram\Router::COMMANDS);
     }
 
     public function test_webhook_rejects_missing_or_wrong_secret(): void
@@ -357,6 +357,6 @@ class TelegramIntegrationTest extends TestCase
         $calls = $this->telegramCalls('setMyCommands');
         $this->assertCount(4, $calls);
         $this->assertEqualsCanonicalizing([null, 'hy', 'ru', 'en'], array_map(fn ($c) => $c[1]['language_code'] ?? null, $calls));
-        $this->assertCount(14, $calls[0][1]['commands']);
+        $this->assertCount(16, $calls[0][1]['commands']);
     }
 }

@@ -9,7 +9,7 @@ use App\Telegram\Keyboard;
 
 class MenuHandler
 {
-    private const ACTIONS = ['search', 'likes', 'matches', 'profile', 'invite', 'settings', 'help'];
+    private const ACTIONS = ['search', 'likes', 'matches', 'profile', 'premium', 'invite', 'settings', 'help'];
 
     public function __construct(private readonly ReferralService $referrals) {}
 
@@ -18,7 +18,8 @@ class MenuHandler
         return Keyboard::reply([
             [$ctx->t('menu.search')],
             [$ctx->t('menu.likes'), $ctx->t('menu.matches')],
-            [$ctx->t('menu.profile'), $ctx->t('menu.settings')],
+            [$ctx->t('menu.profile'), $ctx->t('menu.premium')],
+            [$ctx->t('menu.settings')],
             [$ctx->t('menu.invite'), $ctx->t('menu.help')],
         ]);
     }
@@ -57,6 +58,7 @@ class MenuHandler
             'settings' => app(SettingsHandler::class)->show($ctx),
             'invite' => $this->invite($ctx),
             'help' => app(InfoHandler::class)->help($ctx),
+            'premium' => app(PremiumHandler::class)->show($ctx),
             default => $this->show($ctx),
         };
     }

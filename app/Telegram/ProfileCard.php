@@ -29,6 +29,17 @@ class ProfileCard
         if ($place !== []) {
             $lines[] = implode(' · ', $place);
         }
+        $details = array_values(array_filter([
+            $profile->intention ? '🎯 '.$t('attr.intention.'.$profile->intention) : null,
+            $profile->height_cm ? '📏 '.$t('attr.height', ['cm' => (int) $profile->height_cm]) : null,
+            ($profile->languages ?? []) !== [] ? '🗣 '.implode(', ', array_map(fn ($code) => $t('attr.language.'.$code), $profile->languages)) : null,
+        ]));
+        if ($details !== []) {
+            $lines[] = implode(' · ', $details);
+        }
+        if (($profile->interests ?? []) !== []) {
+            $lines[] = '✨ '.implode(', ', array_map(fn ($code) => $t('attr.interest.'.$code), $profile->interests));
+        }
         if (filled($profile->bio)) {
             $lines[] = '';
             $lines[] = Html::e($profile->bio);

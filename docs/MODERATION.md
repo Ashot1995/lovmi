@@ -30,7 +30,7 @@ The admin queue sorts by priority, then age.
 |---|---|
 | 5 open reports from different people (configurable, minimum 2) | profile is **held**: out of discovery until a moderator approves or rejects it; the member is told and can appeal |
 | Under-18 declaration or birth date | registration locked; a moderator can lift it ("Lift under-18 lock", `users.restore`, reason required, audited) once the person has credibly shown they are an adult |
-| Links, @handles, phone numbers in name / bio / chat | rejected at input |
+| Links, @handles, phone numbers in name / bio | rejected at input |
 | Message, report, appeal and update rate limits | request refused |
 
 ## Moderator actions (admin panel → `ModerationService`)
@@ -73,7 +73,7 @@ window, and a deleted account can still be banned while its identity hash is ret
 ## Known limitations
 
 - Age is self-declared. Reports are the only detection mechanism for minors.
-- Chat messages are deleted after delivery, so moderators cannot read conversations; they rely on
+- Conversations happen on Telegram, so moderators cannot read them; they rely on
   the reporter's description.
 - No automated image screening.
 - Moderators cannot contact members except through the action reason text.

@@ -48,6 +48,10 @@ class RegistrationTest extends TestCase
         $this->sendPhoto(self::TG, 'photo-one');
         $this->tap(self::TG, 'reg:pd');
         $this->sendText(self::TG, 'I enjoy travelling, music and meeting new people.');
+        // Optional step added with the profile attributes: what the member is looking for.
+        $this->tap(self::TG, 'reg:in:serious');
+        // Consent to show the Telegram profile to mutual matches (matches talk on Telegram).
+        $this->tap(self::TG, 'reg:tgok');
     }
 
     public function test_start_shows_localized_welcome_with_three_buttons(): void

@@ -4,7 +4,6 @@ namespace App\Services;
 
 use App\Enums\UserStatus;
 use App\Models\AccountDeletionRequest;
-use App\Models\ConversationMessage;
 use App\Models\DatingMatch;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
@@ -42,8 +41,6 @@ class AccountDeletionService
                 ->where(fn ($query) => $query->where('user_low_id', $user->id)->orWhere('user_high_id', $user->id))
                 ->get()->each(fn (DatingMatch $match) => $this->matches->end($match, null, 'deleted'));
 
-            ConversationMessage::query()->where('sender_id', $user->id)->delete();
-            DB::table('contact_shares')->where('user_id', $user->id)->delete();
             DB::table('likes')->where('liker_id', $user->id)->orWhere('liked_id', $user->id)->delete();
             DB::table('profile_skips')->where('skipper_id', $user->id)->orWhere('skipped_id', $user->id)->delete();
             // Blocks the member placed are removed; blocks *on* the member stay so a re-registered
@@ -87,6 +84,7 @@ class AccountDeletionService
 
         if ($deleted) {
             $this->metrics->increment('accounts_deleted');
+            $this->stopRenewals($user);
         }
 
         return $deleted;
@@ -108,6 +106,18 @@ class AccountDeletionService
                 if ($request->user_id && User::query()->whereKey($request->user_id)->where('status', 'deleted')->lockForUpdate()->exists()) {
                     DB::table('blocks')->where('blocked_id', $request->user_id)->delete();
                     DB::table('reports')->where('reported_user_id', $request->user_id)->delete();
+                    // Unused purchased balances end with the retention window. Payments stay (accounting),
+                    // detached from the identity. Balances, orders and subscriptions are keyed by identity:
+                    // when the same person has registered again, they belong to that live account and stay.
+                    $reRegistered = User::query()->where('identity_hash', $request->identity_hash)->where('id', '!=', $request->user_id)
+                        ->where('status', '!=', 'deleted')->exists();
+                    if (! $reRegistered) {
+                        DB::table('balances')->where('identity_hash', $request->identity_hash)->delete();
+                        DB::table('balance_ledger')->where('identity_hash', $request->identity_hash)->update(['identity_hash' => str_repeat('0', 64)]);
+                        DB::table('payments')->where('identity_hash', $request->identity_hash)->update(['identity_hash' => null]);
+                        DB::table('payment_orders')->where('identity_hash', $request->identity_hash)->update(['identity_hash' => null]);
+                        DB::table('subscriptions')->where('identity_hash', $request->identity_hash)->update(['identity_hash' => str_repeat('0', 64), 'user_id' => null]);
+                    }
                     // Cascades to moderation_actions, appeals, matches; account_deletion_requests.user_id is nulled.
                     User::query()->whereKey($request->user_id)->delete();
                 }
@@ -116,6 +126,49 @@ class AccountDeletionService
         }
 
         return $expired->count();
+    }
+
+    /**
+     * A deleted account must not keep being charged: auto-renewal of any Stars subscription is turned
+     * off at Telegram (best effort; access already paid for runs to the end of its period and is
+     * documented in the purchase terms). Payment records are kept for accounting (see PRIVACY.md).
+     */
+    private function stopRenewals(User $user): void
+    {
+        $this->stopRenewalsFor((string) $user->identity_hash);
+    }
+
+    /**
+     * Also run by the scheduled payments task: retries renewals that could not be turned off at
+     * deletion time (network or Telegram errors), for identities with no live account.
+     */
+    public function retryStoppingRenewals(): int
+    {
+        $hashes = \App\Models\Subscription::query()->where('source', 'stars')->where('auto_renew', true)
+            ->whereNotExists(fn ($q) => $q->from('users')->whereColumn('users.identity_hash', 'subscriptions.identity_hash')->where('users.status', '!=', 'deleted'))
+            ->limit(100)->pluck('identity_hash')->unique();
+        foreach ($hashes as $hash) {
+            $this->stopRenewalsFor($hash);
+        }
+
+        return $hashes->count();
+    }
+
+    private function stopRenewalsFor(string $identityHash): void
+    {
+        $subscriptions = \App\Models\Subscription::query()->where('identity_hash', $identityHash)
+            ->where('source', 'stars')->where('auto_renew', true)->get();
+        foreach ($subscriptions as $subscription) {
+            $telegramUserId = \App\Models\Payment::query()->where('telegram_payment_charge_id', $subscription->telegram_payment_charge_id)->value('telegram_user_id');
+            try {
+                if ($telegramUserId) {
+                    app(\App\Telegram\TelegramClient::class)->editUserStarSubscription((int) $telegramUserId, $subscription->telegram_payment_charge_id, true);
+                }
+                app(\App\Monetization\SubscriptionService::class)->markRenewal($subscription, false, 'account_deleted');
+            } catch (\Throwable $e) {
+                report($e);
+            }
+        }
     }
 
     /** Registrations abandoned before publishing are removed like a deletion request. */

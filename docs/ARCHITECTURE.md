@@ -45,7 +45,7 @@ Telegram ──HTTPS POST──▶ /telegram/webhook ─▶ queue ─┐        
 ```
 
 Replies to the person who sent the update are sent inline. Anything addressed to *another* member
-(like nudges, matches, relayed chat messages, moderation decisions) goes through the
+(like nudges, matches, purchases, moderation decisions) goes through the
 `notifications` table and the queue, which gives idempotency, retries and rate-limit handling.
 
 ## Key decisions
@@ -73,9 +73,12 @@ kept in memory between updates, so a restart loses nothing.
 `matches.public_id` (random 12-character strings). Photo actions use an index into the caller's own
 photo list. Every handler re-validates that the caller may act on the referenced object.
 
-**6. Chat is relayed and not archived.** A message is stored encrypted only until it has been
-delivered, then deleted. A Telegram @username is revealed only by an explicit, confirmed action of
-its owner, and only if they have a public username (numeric ids are never shared).
+**6. No in-bot chat.** Lovmi is a matchmaking service, not a messenger. When two people like each
+other, both receive the other's photo, name and Telegram contact — a public @username (t.me link) or,
+without a username, a tg://user link if the person's privacy settings allow it — and talk directly
+on Telegram. Contact details are released only for an active mutual match, only with consent given
+at registration (or before browsing, for members who joined earlier), never a phone number, and never
+across a block, ban or deletion (`App\Services\TelegramContact`, `MatchService::partnerFor`).
 
 **7. Moderation is always explicit.** Every restriction is a `moderation_actions` row, an
 `audit_logs` row and a notification to the member with the reason and an appeal button.
@@ -100,3 +103,20 @@ code path reads a price. See MONETIZATION.md.
 `routes/console.php`: suspension expiry (5 min), re-queue of stuck notifications (10 min), retention
 pruning (daily), optional reminders (daily), failed-job pruning. None of them is involved in the
 like limit; suspension expiry is also applied lazily on the member's next update.
+
+
+## Monetisation (app/Monetization)
+
+| Class | Responsibility |
+|---|---|
+| `Features` | runtime switches (feature_flags), access modes, `paymentsOpen()` / `checkoutAllowed()` |
+| `Membership` | Premium status computed from subscriptions on every check (12 h grace for renewals) |
+| `Catalog`, `OrderService`, `InvoicePayload` | products, versioned prices, orders, HMAC-signed payloads |
+| `PaymentProcessor` | pre-checkout validation, inbox-first payment processing, refunds and subscription updates from Telegram, retries |
+| `SubscriptionService`, `RefundService`, `Reconciliation` | renewals/expiry/cancellation/complimentary grants; refunds; getStarTransactions reconciliation |
+| `Balances`, `BoostService`, `UndoService`, `AdService` | purchased balances (locked, ledgered), boosts, undo, sponsored cards |
+| `FinancialAudit` | append-only financial audit trail |
+
+Likes: Premium likes and purchased likes are counted in separate columns, so the free 20-like
+counter and its database constraint are untouched. Lock order in `LikeService` is unchanged (pair
+advisory lock → members FOR SHARE → usage row FOR UPDATE → balance row FOR UPDATE).

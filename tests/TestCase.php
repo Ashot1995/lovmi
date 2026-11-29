@@ -21,6 +21,12 @@ abstract class TestCase extends BaseTestCase
         Http::swap(new \Illuminate\Http\Client\Factory);
         Http::preventStrayRequests();
         Http::fake($overrides + [
+            // Like Telegram: getChat reports the member's current username; has_private_forwards is
+            // omitted (forwards not restricted), so members without a username get a profile link.
+            'telegram.test/*/getChat' => fn (Request $request) => Http::response(['ok' => true, 'result' => array_filter([
+                'id' => (int) $request['chat_id'], 'type' => 'private',
+                'username' => User::query()->where('telegram_id', (int) $request['chat_id'])->value('telegram_username'),
+            ])]),
             'telegram.test/*' => fn (Request $request) => Http::response([
                 'ok' => true,
                 'result' => str_ends_with($request->url(), '/answerCallbackQuery') || str_ends_with($request->url(), '/editMessageReplyMarkup')
@@ -44,8 +50,9 @@ abstract class TestCase extends BaseTestCase
     {
         $id = $user instanceof User ? $user->telegram_id : $user;
 
+        // Test accounts have a public username unless a test says otherwise (pass 'username' => null).
         return $extra + ['id' => $id, 'is_bot' => false, 'first_name' => 'Test', 'language_code' => 'en']
-            + ($user instanceof User && $user->telegram_username ? ['username' => $user->telegram_username] : []);
+            + ($user instanceof User ? ($user->telegram_username ? ['username' => $user->telegram_username] : []) : ['username' => 'tester_'.$id]);
     }
 
     protected function sendText(User|int $user, string $text, array $from = []): string

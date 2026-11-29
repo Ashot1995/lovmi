@@ -19,6 +19,9 @@ class User extends Model
     protected function casts(): array
     {
         return [
+            'last_skipped_at' => 'datetime',
+            'contact_consent_at' => 'datetime',
+            'contact_checked_at' => 'datetime',
             'telegram_id' => 'integer',
             'status' => UserStatus::class,
             'suspended_until' => 'datetime',

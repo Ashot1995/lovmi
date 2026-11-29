@@ -22,6 +22,7 @@ use Filament\Tables\Columns\IconColumn;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rules\Password;
 
 /**
@@ -131,7 +132,7 @@ class AdminUserResource extends Resource
     /** Signs the administrator out everywhere (database session driver). */
     public static function endSessions(AdminUser $admin): void
     {
-        \Illuminate\Support\Facades\DB::table('sessions')->where('user_id', $admin->id)->delete();
+        DB::table('sessions')->where('user_id', $admin->id)->delete();
     }
 
     public static function getPages(): array

@@ -11,6 +11,8 @@ use App\Filament\Support\Access;
 use App\Filament\Support\Labels;
 use App\Models\Report;
 use App\Models\User;
+use App\Monetization\Balances;
+use App\Monetization\Membership;
 use Filament\Forms\Components\DatePicker;
 use Filament\Infolists\Components\RepeatableEntry;
 use Filament\Infolists\Components\RepeatableEntry\TableColumn;
@@ -153,6 +155,24 @@ class MemberResource extends Resource
                 TextEntry::make('preferences.max_distance_km')->label('Max distance')->suffix(' km')->placeholder('Whole country'),
                 TextEntry::make('preferences.show_distance')->label('Shows distance')->formatStateUsing(fn ($state): string => $state ? 'Yes' : 'No')->placeholder('—'),
             ]),
+            Section::make('Premium')
+                ->visible(fn (): bool => Access::can('users.view'))
+                ->columns(4)
+                ->schema([
+                    TextEntry::make('premium_status')->label('Premium')->badge()
+                        ->state(fn (User $record): string => ($current = app(Membership::class)->current($record)) === null ? 'No'
+                            : ($current->source === 'complimentary' ? 'Yes (complimentary)' : ($current->status === 'cancelled' ? 'Yes (renewal cancelled)' : 'Yes (Stars)')))
+                        ->color(fn (string $state): string => $state === 'No' ? 'gray' : 'success'),
+                    TextEntry::make('premium_until')->label('Current period ends')->placeholder('—')
+                        ->state(fn (User $record): ?string => ($end = app(Membership::class)->current($record)?->current_period_end) === null
+                            ? null : $end->copy()->utc()->format('Y-m-d H:i').' UTC'),
+                    TextEntry::make('balance_extra_likes')->label('Additional likes')
+                        ->state(fn (User $record): int => app(Balances::class)->get($record->identity_hash, 'extra_likes')),
+                    TextEntry::make('balance_super_likes')->label('Super Likes')
+                        ->state(fn (User $record): int => app(Balances::class)->get($record->identity_hash, 'super_likes')),
+                    TextEntry::make('balance_boost_credits')->label('Boost credits')
+                        ->state(fn (User $record): int => app(Balances::class)->get($record->identity_hash, 'boost_credits')),
+                ]),
             Section::make('Reports against this member')
                 ->visible(fn (): bool => Access::can('reports.view'))
                 ->schema([

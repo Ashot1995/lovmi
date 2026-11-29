@@ -2,8 +2,10 @@
 
 namespace App\Filament\Pages;
 
+use App\Filament\Pages\Monetization\FeatureSwitches;
 use App\Filament\Support\Access;
 use App\Filament\Support\DashboardStats;
+use App\Monetization\Features;
 use App\Services\AuditLogger;
 use App\Services\Settings as SettingsService;
 use Filament\Actions\Action;
@@ -21,7 +23,8 @@ use Illuminate\Support\Str;
 
 /**
  * Edits only the whitelisted integer settings in Settings::EDITABLE. Secrets (bot token, webhook secret)
- * are not part of that whitelist and are never read by this page.
+ * are not part of that whitelist and are never read by this page. The monetisation numbers are edited on
+ * the Monetization → Feature switches page (monetization.manage) and are not shown here.
  */
 class Settings extends Page
 {
@@ -38,7 +41,6 @@ class Settings extends Page
     private const LABELS = [
         'likes.daily_limit' => ['Daily like limit', 'Unique profile likes one person may send per calendar day.'],
         'discovery.skip_cooldown_days' => ['Skip cooldown (days)', 'Days before a skipped profile may be shown again.'],
-        'chat.retention_days' => ['Chat retention (days)', 'Messages older than this are deleted.'],
         'moderation.auto_hide_reports' => ['Auto-hide after reports', 'Open reports from different people after which a profile is hidden for review.'],
     ];
 
@@ -54,11 +56,17 @@ class Settings extends Page
     {
         $settings = app(SettingsService::class);
         $state = [];
-        foreach (array_keys(SettingsService::EDITABLE) as $key) {
+        foreach (array_keys(static::editable()) as $key) {
             $state[static::field($key)] = $settings->int($key);
         }
 
         $this->form->fill($state);
+    }
+
+    /** @return array<string, array{string, int, int}> The general (non-monetisation) editable settings. */
+    public static function editable(): array
+    {
+        return array_diff_key(SettingsService::EDITABLE, FeatureSwitches::SETTINGS);
     }
 
     /** Form state keys cannot contain dots. */
@@ -70,7 +78,7 @@ class Settings extends Page
     public function form(Schema $schema): Schema
     {
         $fields = [];
-        foreach (SettingsService::EDITABLE as $key => [, $min, $max]) {
+        foreach (static::editable() as $key => [, $min, $max]) {
             [$label, $help] = self::LABELS[$key] ?? [Str::headline($key), null];
             $fields[] = TextInput::make(static::field($key))->label($label)->helperText($help ? "{$help} Allowed: {$min}–{$max}." : "Allowed: {$min}–{$max}.")
                 ->required()->integer()->minValue($min)->maxValue($max);
@@ -87,13 +95,13 @@ class Settings extends Page
             Section::make('Current values')->columns(2)->schema([
                 TextEntry::make('current_like_limit')->label('Daily like limit in force')
                     ->state(fn (): int => app(SettingsService::class)->dailyLikeLimit()),
-                TextEntry::make('monetisation')->label('Monetisation features')->badge()
-                    ->state(fn (): array => collect((array) config('lovmi.features'))
-                        ->map(fn ($enabled, string $feature): string => Str::headline($feature).': '.($enabled ? 'on' : 'off'))->values()->all())
+                TextEntry::make('monetisation')->label('Monetisation switches')->badge()
+                    ->state(fn (): array => collect(['payments' => 'Payments', 'emergency_stop' => 'Emergency stop', 'premium' => 'Premium'])
+                        ->map(fn (string $label, string $key): string => $label.': '.(app(Features::class)->isOn($key) ? 'on' : 'off'))->values()->all())
                     ->color(fn (string $state): string => str_ends_with($state, ': off') ? 'gray' : 'danger')
-                    ->helperText(collect((array) config('lovmi.features'))->filter()->isEmpty()
-                        ? 'All monetisation features are off. They are fixed in configuration and cannot be changed here.'
-                        : 'A monetisation feature is enabled in configuration.'),
+                    ->helperText(fn (): string => app(Features::class)->paymentsOpen()
+                        ? 'Payments are enabled: members can buy. Switches are managed under Monetization → Feature switches.'
+                        : 'All monetisation features are off for purchase (payments are disabled or stopped). Switches are managed under Monetization → Feature switches.'),
             ]),
             Form::make([EmbeddedSchema::make('form')])
                 ->id('form')
@@ -113,7 +121,7 @@ class Settings extends Page
         $settings = app(SettingsService::class);
         $changes = [];
 
-        foreach (SettingsService::EDITABLE as $key => [, $min, $max]) {
+        foreach (static::editable() as $key => [, $min, $max]) {
             $value = (int) $state[static::field($key)];
             abort_if($value < $min || $value > $max, 422);
             $before = $settings->int($key);

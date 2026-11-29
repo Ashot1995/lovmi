@@ -7,8 +7,9 @@ return [
     'support_contact' => env('LOVMI_SUPPORT_CONTACT'),
 
     'legal' => [
-        'terms_version' => '2026-11-28',
-        'privacy_version' => '2026-11-28',
+        'terms_version' => '2026-11-29',
+        'privacy_version' => '2026-11-29',
+        'purchase_terms_version' => '2026-11-29',
     ],
 
     'min_age' => 18,
@@ -58,13 +59,6 @@ return [
         'blocked_terms' => ['whatsapp', 'viber', 'onlyfans', 'escort', 'эскорт', 'интим услуги', 'crypto invest', 'casino', 'казино'],
     ],
 
-    'chat' => [
-        'message_max' => 1000,
-        'retention_days' => 30,
-        // Messages a user may send per window across all conversations.
-        'rate_limit' => ['max' => 20, 'per_seconds' => 60],
-    ],
-
     'rate_limits' => [
         // Incoming Telegram updates per user.
         'updates' => ['max' => 40, 'per_seconds' => 30],
@@ -96,15 +90,30 @@ return [
         'abandoned_registration_days' => 30,
         'audit_logs_days' => 365,
         'conversation_state_days' => 30,
+        // Raw payment inbox rows (Telegram ids, payloads) once settled; the payments table keeps the accounting record.
+        'payment_events_days' => 400,
     ],
 
-    // Future Telegram Stars monetisation. Everything is off and nothing reads a price.
-    'features' => [
-        'payments' => false,
-        'premium' => false,
-        'extra_likes' => false,
-        'profile_boost' => false,
-        'advanced_filters' => false,
+    // Defaults for monetisation numbers; the live values are edited in the admin panel (app_settings).
+    // Feature switches live in the feature_flags table (App\Monetization\Features), not here.
+    'monetization' => [
+        'premium_daily_super_likes' => 3,
+        'premium_monthly_boost_credits' => 1,
+        // Anti-spam ceiling on Premium's "unlimited" likes per day.
+        'premium_daily_like_safety_cap' => 500,
+        'boost_credit_minutes' => 30,
+        'undo_daily_limit' => 20,
+        'undo_window_minutes' => 60,
+        'priority_premium_weight' => 12,
+        'priority_boost_weight' => 35,
+        'ads_interval' => 20,
+        'order_ttl_minutes' => 60,
+        // Days a paid subscription period lasts (Telegram Stars subscriptions are 30 days).
+        'subscription_days' => 30,
+        // Telegram sends no "renewal failed" event: an auto-renewing subscription keeps access this long
+        // past its period end while the renewal payment arrives, then lapses.
+        'renewal_grace_hours' => 12,
+        'support_contact' => env('LOVMI_PAYMENT_SUPPORT_CONTACT'),
     ],
 
     'countries' => ['AM', 'GE', 'RU', 'US', 'FR', 'DE'],

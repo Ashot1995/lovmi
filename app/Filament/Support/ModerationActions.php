@@ -6,6 +6,7 @@ use App\Enums\ModerationStatus;
 use App\Enums\ReportStatus;
 use App\Enums\UserStatus;
 use App\Exceptions\ModerationNotAllowed;
+use App\Models\BannedIdentity;
 use App\Models\Profile;
 use App\Models\ProfilePhoto;
 use App\Models\Report;
@@ -90,7 +91,7 @@ class ModerationActions
             ->visible(fn (Model $record): bool => static::allowed($record, ['users.ban'])
                 && static::member($record)?->status !== UserStatus::Banned
                 && (static::member($record)?->status !== UserStatus::Deleted || (static::member($record)?->identity_hash !== null
-                    && ! \App\Models\BannedIdentity::query()->where('identity_hash', static::member($record)->identity_hash)->exists())))
+                    && ! BannedIdentity::query()->where('identity_hash', static::member($record)->identity_hash)->exists())))
             ->modalDescription('Permanent. The ban follows the Telegram identity, also for an account that was already deleted.')
             ->schema([static::reason()])
             ->action(function (Model $record, array $data): void {

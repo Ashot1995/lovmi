@@ -10,7 +10,8 @@ class Keyboard
     public static function inline(array $rows): array
     {
         return ['inline_keyboard' => array_values(array_map(
-            fn (array $row) => array_map(fn (array $button) => self::button($button[0], $button[1]), $row),
+            // A button is [label, callback_data], or ['text' => …, 'url' => …] for a link button.
+            fn (array $row) => array_map(fn (array $button) => isset($button['url']) ? ['text' => (string) $button['text'], 'url' => (string) $button['url']] : self::button($button[0], $button[1]), $row),
             array_filter($rows),
         ))];
     }

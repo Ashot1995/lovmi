@@ -160,11 +160,13 @@ class AdminUsersAndSettingsTest extends AdminTestCase
         $this->assertSame(15, $settings->dailyLikeLimit());
         $this->assertSame(3, $settings->int('moderation.auto_hide_reports'));
         $this->assertDatabaseHas('app_settings', ['key' => 'likes.daily_limit', 'updated_by_id' => $admin->id]);
-        $this->assertDatabaseMissing('app_settings', ['key' => 'chat.retention_days']);
+        $this->assertDatabaseMissing('app_settings', ['key' => 'discovery.skip_cooldown_days']);
 
         $log = AuditLog::query()->where('action', 'settings.update')->sole();
         $this->assertSame($admin->id, $log->admin_user_id);
         $this->assertEquals(['from' => 20, 'to' => 15], $log->metadata['changes']['likes.daily_limit']);
-        $this->assertArrayNotHasKey('chat.retention_days', $log->metadata['changes']);
+        $this->assertArrayNotHasKey('discovery.skip_cooldown_days', $log->metadata['changes']);
+        // Lovmi has no internal chat any more, so there is no chat setting to edit.
+        $this->assertArrayNotHasKey('chat.retention_days', \App\Services\Settings::EDITABLE);
     }
 }

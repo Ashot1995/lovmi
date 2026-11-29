@@ -3,6 +3,7 @@
 namespace App\Filament\Resources\Members\Pages;
 
 use App\Filament\Resources\Members\MemberResource;
+use App\Filament\Resources\Monetization\Subscriptions\SubscriptionActions;
 use App\Filament\Support\ModerationActions;
 use App\Services\AuditLogger;
 use Filament\Actions\ActionGroup;
@@ -39,6 +40,7 @@ class ViewMember extends ViewRecord
                 ModerationActions::rejectProfile(),
                 ModerationActions::removePhoto(),
             ])->label('Profile')->button()->color('gray'),
+            SubscriptionActions::grant(),
         ];
     }
 }

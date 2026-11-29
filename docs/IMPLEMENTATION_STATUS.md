@@ -17,9 +17,9 @@ showed it working. Nothing here was verified in production; nothing has been dep
 | Profile management (name, bio, location, photos add/remove/reorder/main/replace, hide) | Done, verified | Safety/Regression tests |
 | Discovery with reciprocal filters and ranking | Done, verified | DiscoveryTest |
 | **20 likes/day limit** | Done, verified incl. multi-process concurrency | LikeLimitTest, ConcurrencyTest |
-| Mutual matches, notifications | Done, verified | MatchAndChatTest, ConcurrencyTest |
-| Received likes (free) | Done, verified | MatchAndChatTest |
-| Bot-relayed chat, consented contact sharing | Done, verified | MatchAndChatTest, regression tests |
+| Mutual matches, notifications | Done, verified | MatchTest, TelegramContactTest, ConcurrencyTest |
+| Received likes (free by default; Premium-only mode available) | Done, verified | MatchTest, PremiumFeaturesTest |
+| Direct Telegram contact for mutual matches (internal chat removed 2026-11-29) | Done, verified | TelegramContactTest |
 | Settings (preferences, ages, distance, notifications, quiet hours, time zone, privacy, blocked list, language) | Done, verified | SafetyAndPrivacyTest |
 | Referrals (no rewards) | Done, verified | ReferralTest |
 | Reporting, blocking, appeals | Done, verified | SafetyAndPrivacyTest |
@@ -41,11 +41,11 @@ showed it working. Nothing here was verified in production; nothing has been dep
   city from the list see no distance.
 - The daily like limit can be lowered from the admin panel but never raised above 20 (also enforced
   by a database constraint).
-- Only text chat; no photos/voice in chat, no "like with a message".
+- No in-bot chat: matches talk on Telegram. A member without a public username is reachable only if their privacy settings allow a profile link; otherwise they are asked to set a username and are not discoverable.
 - Members who type a city that is not in the reference list (26 Armenian cities) have no
   coordinates and only match the same city or people searching the whole country.
 - Discovery cost grows with the number of members per country (see TESTING.md).
-- Chat history is not kept, so moderators cannot read conversations.
+- Conversations happen on Telegram, so moderators cannot read them; reports rely on the reporter's description.
 - No automated photo screening; moderation is manual.
 - Legal texts are drafts and need legal review; operator details are missing.
 - Russian and Armenian texts were machine-assisted and checked automatically only.

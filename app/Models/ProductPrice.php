@@ -5,19 +5,19 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
-class Conversation extends Model
+class ProductPrice extends Model
 {
+    public $timestamps = false;
+
     protected $guarded = ['id'];
 
     protected function casts(): array
     {
-        return [
-            'last_message_at' => 'datetime',
-        ];
+        return ['created_at' => 'datetime'];
     }
 
-    public function match(): BelongsTo
+    public function product(): BelongsTo
     {
-        return $this->belongsTo(DatingMatch::class, 'match_id');
+        return $this->belongsTo(Product::class);
     }
 }

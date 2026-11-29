@@ -18,6 +18,8 @@ class Profile extends Model
     protected function casts(): array
     {
         return [
+            'interests' => 'array',
+            'languages' => 'array',
             'birth_date' => 'date',
             'gender' => Gender::class,
             'moderation_status' => ModerationStatus::class,

@@ -40,7 +40,7 @@ class TelegramClient
                 ->connectTimeout((int) config('telegram.connect_timeout'))
                 ->acceptJson();
 
-            $url = config('telegram.api_base')."/bot{$token}/{$method}";
+            $url = config('telegram.api_base')."/bot{$token}".(config('telegram.test_environment') ? '/test' : '')."/{$method}";
 
             if ($files !== []) {
                 foreach ($files as $field => $file) {
@@ -176,6 +176,54 @@ class TelegramClient
         }
 
         return $response->successful() ? $response->body() : null;
+    }
+
+    /** ChatFullInfo for a private chat with a member (has_private_forwards tells whether tg://user links work). */
+    public function getChat(int $chatId): array
+    {
+        return (array) $this->call('getChat', ['chat_id' => $chatId]);
+    }
+
+    // --- Telegram Stars -------------------------------------------------------------------------
+
+    /** One-time purchase invoice in Stars (provider_token empty, exactly one price item). */
+    public function sendStarsInvoice(int $chatId, string $title, string $description, string $payload, string $label, int $stars, ?array $replyMarkup = null): array
+    {
+        return (array) $this->call('sendInvoice', [
+            'chat_id' => $chatId, 'title' => $title, 'description' => $description, 'payload' => $payload,
+            'provider_token' => '', 'currency' => 'XTR', 'prices' => [['label' => $label, 'amount' => $stars]],
+            'reply_markup' => $replyMarkup,
+        ]);
+    }
+
+    /** Subscriptions can only be sold through an invoice link with subscription_period = 2592000 (30 days). */
+    public function createStarsSubscriptionLink(string $title, string $description, string $payload, string $label, int $stars): string
+    {
+        return (string) $this->call('createInvoiceLink', [
+            'title' => $title, 'description' => $description, 'payload' => $payload,
+            'provider_token' => '', 'currency' => 'XTR', 'prices' => [['label' => $label, 'amount' => $stars]],
+            'subscription_period' => 2592000,
+        ]);
+    }
+
+    public function answerPreCheckoutQuery(string $queryId, bool $ok, ?string $error = null): void
+    {
+        $this->call('answerPreCheckoutQuery', ['pre_checkout_query_id' => $queryId, 'ok' => $ok, 'error_message' => $ok ? null : $error], 8);
+    }
+
+    public function refundStarPayment(int $telegramUserId, string $chargeId): bool
+    {
+        return (bool) $this->call('refundStarPayment', ['user_id' => $telegramUserId, 'telegram_payment_charge_id' => $chargeId]);
+    }
+
+    public function editUserStarSubscription(int $telegramUserId, string $chargeId, bool $canceled): bool
+    {
+        return (bool) $this->call('editUserStarSubscription', ['user_id' => $telegramUserId, 'telegram_payment_charge_id' => $chargeId, 'is_canceled' => $canceled]);
+    }
+
+    public function getStarTransactions(int $offset = 0, int $limit = 100): array
+    {
+        return (array) ($this->call('getStarTransactions', ['offset' => $offset, 'limit' => $limit], 20)['transactions'] ?? []);
     }
 
     /** Runs a cosmetic call whose stale-interaction failures do not matter. */

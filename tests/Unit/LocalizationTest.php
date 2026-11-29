@@ -46,7 +46,8 @@ class LocalizationTest extends TestCase
     {
         $english = $this->strings('en');
         $scripts = ['ru' => '/\p{Cyrillic}/u', 'hy' => '/\p{Armenian}/u'];
-        $sameAllowed = ['card.verified', 'notify.message'];
+        // Symbols, or the product name "Premium" which is intentionally not translated.
+        $sameAllowed = ['card.verified', 'notify.message', 'menu.premium', 'buttons.premium', 'premium.title', 'products.premium_monthly.button'];
 
         foreach ($scripts as $locale => $script) {
             foreach ($this->strings($locale) as $key => $text) {
@@ -89,8 +90,8 @@ class LocalizationTest extends TestCase
             ...array_map(fn ($c) => 'countries.'.$c, config('lovmi.countries')),
             ...array_map(fn ($c) => 'fields.'.$c, ['name', 'birth_date', 'gender', 'interest', 'location', 'photos', 'bio']),
             ...array_map(fn ($c) => 'moderation.'.$c, ['warning', 'suspended', 'banned', 'restored', 'profile_rejected', 'profile_approved', 'photo_removed', 'appeal_accepted', 'appeal_rejected']),
-            ...array_map(fn ($c) => 'validation.'.$c, ['name_length', 'name_chars', 'bio_length', 'bio_links', 'bio_spam', 'message_length', 'message_links', 'message_spam', 'photo_invalid', 'photo_too_small', 'photo_too_large', 'photo_duplicate', 'photo_limit']),
-            ...array_map(fn ($c) => 'settings.notify_'.$c, ['matches', 'likes', 'messages', 'reminders']),
+            ...array_map(fn ($c) => 'validation.'.$c, ['name_length', 'name_chars', 'bio_length', 'bio_links', 'bio_spam', 'photo_invalid', 'photo_too_small', 'photo_too_large', 'photo_duplicate', 'photo_limit']),
+            ...array_map(fn ($c) => 'settings.notify_'.$c, ['matches', 'likes', 'reminders']),
         ];
         foreach ($expected as $key) {
             $this->assertArrayHasKey($key, $english, $key);
@@ -102,7 +103,7 @@ class LocalizationTest extends TestCase
         $all = [];
         foreach (['en', 'ru', 'hy'] as $locale) {
             $labels = array_filter($this->strings($locale), fn ($k) => str_starts_with($k, 'menu.') && ! in_array($k, ['menu.title', 'menu.welcome_back', 'menu.hidden_note'], true), ARRAY_FILTER_USE_KEY);
-            $this->assertCount(7, array_unique($labels), $locale);
+            $this->assertCount(8, array_unique($labels), $locale);
             $all = array_merge($all, array_values($labels));
         }
         $handler = app(\App\Telegram\Handlers\MenuHandler::class);

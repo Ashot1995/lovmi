@@ -10,7 +10,7 @@
 | Data | Purpose | Seen by other members |
 |---|---|---|
 | Telegram id | identify the account, deliver messages | never |
-| Telegram @username | shown to a match only after the owner confirms sharing | only by explicit consent |
+| Telegram @username, or a `tg://user` profile link when there is no username and the member's privacy settings allow it | shown only to the other member of an active mutual match, only after the owner consented to contact sharing (registration step or the gate before /search); re-checked with Telegram at least hourly | only mutual matches, with consent |
 | Telegram language code | initial language suggestion | never |
 | Display name, gender, bio, photos (`file_id` references) | profile | yes |
 | Birth date | age check and age display | age only |
@@ -38,7 +38,7 @@ mitigations are the "Under 18" report category (top priority) and human review.
 | Data | Kept for |
 |---|---|
 | Profile, photos, preferences | until the member deletes the account |
-| Chat messages | until the delivery attempt ends (delivered or not), then deleted; a message whose job never ran is pruned after 30 days |
+| Telegram contact consent (time) and contact method (username / link) | while the account exists |
 | Telegram update payloads | only while queued; ledger rows 7 days (no content) |
 | Notifications outbox | 30 days |
 | Skips | until account deletion |
@@ -55,7 +55,7 @@ All periods are in `config/lovmi.php → retention` and enforced by `php artisan
 
 Immediate and transactional (`AccountDeletionService`). Removed: profile, photo references,
 preferences, notification settings, consents, conversation state, likes and skips in both
-directions, blocks, undelivered messages, contact-share records, notifications, referral rows,
+directions, blocks, notifications, referral rows,
 pending appeals, Telegram id, username and language code. Matches are ended. Reports the member
 filed stay but lose their author.
 
@@ -75,13 +75,17 @@ own Telegram chats, nor data Telegram itself holds.
 Hide / show profile, notification switches, quiet hours, hide distance, block list, JSON data
 export (`/settings → Privacy → Download my data`; contains only the member's own data), deletion.
 
-## Bot-mediated chat
+## Direct contact on Telegram
 
-Messages between matches pass through the bot: Lovmi's server receives the text, stores it
-encrypted until the delivery attempt ends, then deletes it — also when it could not be delivered
-(for example because the recipient blocked the bot). With message notifications switched off a
-message is still delivered, silently. Members are told this when a
-chat opens. Links, @handles and phone numbers are not relayed.
+Lovmi has no chat of its own (removed on 2026-11-29; the stored undelivered message bodies were
+deleted by migration). After a **mutual match** — and only then — each person receives the other's
+photo, display name and Telegram contact: the public @username, or, for members without a username
+whose Telegram privacy settings allow it, a button that opens their Telegram profile (the link
+contains the numeric Telegram id). Members agree to this when setting up their profile; members who
+joined earlier are asked before they can browse. Members without any reachable contact are asked to
+set a username and are not shown in discovery until they do. Phone numbers are never used or shared.
+Contact is not shown across a block, a ban, an unmatch or a deleted account. Conversations then
+happen on Telegram: Lovmi does not see, relay or store them, and cannot delete them.
 
 ## Security of personal data
 
@@ -124,3 +128,17 @@ in logs, role-restricted and audited admin access, admin photo viewing through a
 9. You may delete your account at any time.
 10. The service is provided "as is". Take care when meeting people from the internet.
 11. *[Governing law, liability, dispute resolution — to be completed by counsel.]*
+
+
+## Purchases (added 2026-11-29)
+
+| Data | Purpose | Kept for |
+|---|---|---|
+| Orders and payments: product, Stars amount, Telegram payment charge id, Telegram user id, dates, status | provide what was bought, refunds, disputes, accounting | kept after account deletion for accounting; the link to the identity hash is removed at the end of the 90-day window. **Retention period to be confirmed by your accountant / lawyer** |
+| Subscriptions, purchased balances (extra likes, Super Likes, boost credits) and their ledger | provide Premium and purchased items | while the account exists; unused balances are deleted with the identity at the end of the retention window |
+| Sponsored-card impressions (member id, campaign, day, click time) | frequency caps and aggregate statistics | pruned with notifications (30 days); advertisers see only totals |
+
+Lovmi never receives card or bank details: payments are made in Telegram Stars inside Telegram.
+Payment amounts and charge ids are never logged in application logs.
+Deleting the account turns off subscription renewal at Telegram; paid time is not refunded
+automatically (purchase terms). The data export includes purchases, Premium periods and balances.

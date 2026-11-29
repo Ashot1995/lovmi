@@ -59,6 +59,14 @@ class UserResolver
             $changes['last_active_at'] = $user->last_active_at === null || $user->last_active_at->lt(now()->subMinutes(5)) ? now() : $user->last_active_at;
             if ($user->telegram_username !== $username) {
                 $changes['telegram_username'] = $username;
+                // Re-detected on next use (TelegramContact::check); a removed username is no longer a contact.
+                $changes['contact_checked_at'] = null;
+                if ($username === null && $user->contact_method === 'username') {
+                    $changes['contact_method'] = null;
+                }
+                if ($username !== null) {
+                    $changes['contact_method'] = 'username';
+                }
             }
             if ($language !== null && $user->telegram_language_code !== $language) {
                 $changes['telegram_language_code'] = $language;

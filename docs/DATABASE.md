@@ -19,9 +19,6 @@ erDiagram
     users ||--o{ profile_skips : "skipper / skipped"
     users ||--o{ blocks : "blocker / blocked"
     users ||--o{ matches : "low / high"
-    matches ||--o| conversations : has
-    conversations ||--o{ conversation_messages : contains
-    matches ||--o{ contact_shares : consent
     users ||--o{ reports : "reporter / reported"
     users ||--o{ moderation_actions : target
     users ||--o{ appeals : files
@@ -54,8 +51,6 @@ erDiagram
 | `profile_skips` | Skip with timestamp for the cool-down | unique pair |
 | `daily_like_usage` | **The like limit** | unique `(identity_hash, usage_date)`; CHECK `0 ≤ used ≤ quota` |
 | `matches` | Mutual like | unique `(user_low_id, user_high_id)`; CHECK `low < high` |
-| `conversations` / `conversation_messages` | Relay buffer | body encrypted; rows deleted on delivery |
-| `contact_shares` | Consent to reveal @username | unique `(match_id, user_id)` |
 | `blocks` | A blocked B | unique pair; CHECK not self |
 | `reports` | Safety reports | category/status CHECK; partial unique index: one open report per reporter+target |
 | `moderation_actions` | Every decision | action CHECK |
@@ -97,3 +92,35 @@ consistent. `reports.reporter_id` is set to null. Admin references use `ON DELET
 `DatabaseSeeder` creates synthetic members and **throws outside `local`/`testing`**. Synthetic rows
 have no `telegram_id`, so they can never be contacted. Roles, permissions and cities are reference
 data and are inserted by migration 5.
+
+
+## Monetisation tables (migrations 2026_11_29_000001/2, additive)
+
+| Table | Purpose | Notable constraints |
+|---|---|---|
+| `feature_flags` | runtime switches (mode per feature) | key primary |
+| `products`, `product_prices` | catalogue; prices are versioned rows | kind CHECK; stars 1–100000 |
+| `payment_orders` | an order at a fixed price, referenced by a signed invoice payload | public_id unique; status CHECK |
+| `payment_events` | inbox of Telegram payment/refund events, written before processing | event_key unique (per charge) |
+| `payments` | one row per Telegram charge | `telegram_payment_charge_id` UNIQUE; currency = 'XTR'; refunded ≤ stars |
+| `refunds` | one per refunded payment, with what was taken back | payment_id unique |
+| `subscriptions` | Stars and complimentary Premium periods | first charge id unique; status/source CHECK |
+| `balances`, `balance_ledger` | purchased/granted units per identity, with an append-only ledger | amount ≥ 0; ledger idempotency key unique |
+| `boosts` | boost windows and impressions | |
+| `ad_campaigns`, `ad_impressions` | sponsored cards; frequency and impression caps | status/kind CHECK; impression public_id unique |
+| `financial_audit_logs` | every financial or monetisation-configuration action | |
+
+New columns: `daily_like_usage.premium_used / extra_used / super_used / undo_used / profiles_viewed`
+(the free counter `used` and its `quota BETWEEN 1 AND 20` check are unchanged), `likes.is_super`,
+`users.last_skipped_user_id / last_skipped_at`, `profiles.height_cm / intention / languages /
+interests` (GIN indexes), `user_preferences.filter_*`; `legal_consents.document` now also allows
+`purchase_terms`.
+
+
+## Telegram contact instead of chat (migration 2026_11_29_000003)
+
+`conversations`, `conversation_messages` and `contact_shares` were dropped (they held only
+undelivered message bodies and old consent records, which the privacy policy already treated as
+transient). `users.contact_consent_at`, `users.contact_method` ('username' | 'link'),
+`users.contact_checked_at` were added; `legal_consents.document` allows `contact_sharing`. Matches
+and profiles were not changed. The `down()` method recreates the dropped tables (empty).

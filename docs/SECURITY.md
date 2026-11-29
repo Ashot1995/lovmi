@@ -28,7 +28,7 @@ REVIEW_REPORT.md.
 | Malicious uploads | Lovmi never receives files. Only Telegram `photo` messages are accepted (documents, videos, animations are refused); dimensions and size are checked; only the `file_id` is stored |
 | Path traversal | Admin photo proxy rejects file paths containing `..`; ids are integers |
 | Credential leakage | see Secrets |
-| Excessive requests / spam | Per-member update rate limit, chat, report, appeal and export limits (Redis), health throttle, content filter for links/handles/phones. The webhook has no IP throttle (Telegram uses few addresses); unauthenticated calls are rejected before any database work |
+| Excessive requests / spam | Per-member update rate limit, report, appeal, order and export limits (Redis), health throttle, content filter for links/handles/phones. The webhook has no IP throttle (Telegram uses few addresses); unauthenticated calls are rejected before any database work |
 | Unauthorised admin access | Separate guard, strong passwords (≥ 12 chars, mixed case, number, symbol), mandatory TOTP two-factor, login throttling, 30-minute session lifetime, encrypted session, no "remember me", inactive admins blocked, role-based permissions, audit log |
 | Under-18 access | See PRIVACY.md (self-reported; three layers) |
 
@@ -48,7 +48,7 @@ REVIEW_REPORT.md.
 
 ## Data at rest
 
-Encrypted with `APP_KEY`: relayed chat messages (until delivery), queued update payloads, admin
+Encrypted with `APP_KEY`: queued update payloads, admin
 2FA secrets and recovery codes, the admin session. **Rotating or losing `APP_KEY` also changes
 every identity hash**, which resets daily-limit and ban continuity — treat it as critical and back
 it up securely.

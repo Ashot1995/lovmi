@@ -62,6 +62,8 @@ class ReferralTest extends TestCase
         $this->sendPhoto($tg);
         $this->tap($tg, 'reg:pd');
         $this->tap($tg, 'reg:bs');
+        $this->tap($tg, 'reg:in:skip');
+        $this->tap($tg, 'reg:tgok');
         $this->tap($tg, 'reg:publish');
         $this->assertNotNull($referral->fresh()->profile_completed_at);
         $this->assertNull($referral->fresh()->activated_at);

@@ -45,6 +45,10 @@ class DataExportService
                 'location_source' => $profile->location_source,
                 'published_at' => $iso($profile->published_at),
                 'moderation_status' => $profile->moderation_status->value,
+                'intention' => $profile->intention,
+                'height_cm' => $profile->height_cm,
+                'languages' => $profile->languages,
+                'interests' => $profile->interests,
                 'photos' => $profile->photos->map(fn ($photo) => [
                     'position' => $photo->position + 1, 'width' => $photo->width, 'height' => $photo->height, 'added_at' => $iso($photo->created_at),
                 ])->all(),
@@ -55,8 +59,10 @@ class DataExportService
                 'max_age' => $prefs->max_age,
                 'max_distance_km' => $prefs->max_distance_km,
                 'show_distance' => $prefs->show_distance,
+                // Advanced filters (all filter_* columns).
+                'filters' => collect($prefs->getAttributes())->filter(fn ($v, string $k): bool => str_starts_with($k, 'filter_'))->all(),
             ] : null,
-            'notification_preferences' => $notify?->only(['matches', 'likes', 'messages', 'reminders', 'quiet_start', 'quiet_end', 'timezone']),
+            'notification_preferences' => $notify?->only(['matches', 'likes', 'reminders', 'quiet_start', 'quiet_end', 'timezone']),
             'legal_consents' => $user->legalConsents()->get()->map(fn ($c) => [
                 'document' => $c->document, 'version' => $c->version, 'accepted_at' => $iso($c->accepted_at),
             ])->all(),
@@ -74,7 +80,19 @@ class DataExportService
             'moderation' => $user->moderationActions()->where('action', '!=', 'note')->get()->map(fn ($a) => [
                 'action' => $a->action->value, 'reason' => $a->reason, 'date' => $iso($a->created_at),
             ])->all(),
-            'note' => 'Chat messages are relayed and not stored after delivery. Lovmi cannot export or delete copies that exist in other people\'s Telegram chats.',
+            'purchases' => \App\Models\Payment::query()->where('identity_hash', $user->identity_hash)->orderBy('id')->get()->map(fn ($p) => [
+                'reference' => $p->public_id, 'item' => $p->product?->code, 'stars' => $p->stars, 'status' => $p->status,
+                'paid_at' => $iso($p->paid_at), 'refunded_at' => $iso($p->refunded_at),
+            ])->all(),
+            'premium' => \App\Models\Subscription::query()->where('identity_hash', $user->identity_hash)->orderBy('id')->get()->map(fn ($s) => [
+                'source' => $s->source, 'status' => $s->status, 'started_at' => $iso($s->started_at), 'period_end' => $iso($s->current_period_end), 'auto_renew' => $s->auto_renew,
+            ])->all(),
+            'balances' => collect(\App\Monetization\Balances::KINDS)->mapWithKeys(fn ($k) => [$k => app(\App\Monetization\Balances::class)->get($user->identity_hash, $k)])->all(),
+            'telegram_contact' => [
+                'consented_at' => $iso($user->contact_consent_at),
+                'shared_as' => $user->contact_method,
+            ],
+            'note' => 'Lovmi does not relay or store conversations: matches talk directly on Telegram. Lovmi cannot export or delete messages held in Telegram chats.',
         ];
     }
 }

@@ -35,6 +35,7 @@ class ProfileHandler
             $profile->moderation_status === ModerationStatus::Held => $ctx->t('profile.status_held'),
             $profile->moderation_status === ModerationStatus::Resubmitted => $ctx->t('profile.status_resubmitted'),
             $user->status === UserStatus::Hidden => $ctx->t('profile.status_hidden'),
+            $user->contact_consent_at === null || $user->contact_method === null => $ctx->t('profile.status_no_contact'),
             $profile->moderation_status === ModerationStatus::Pending && config('lovmi.moderation.premoderation') => $ctx->t('profile.status_pending'),
             default => $ctx->t('profile.status_visible'),
         };
@@ -49,7 +50,7 @@ class ProfileHandler
             [[$ctx->t('buttons.edit_name'), 'p:e:name'], [$ctx->t('buttons.edit_bio'), 'p:e:bio']],
             [[$ctx->t('buttons.edit_photos'), 'p:photos'], [$ctx->t('buttons.edit_location'), 'p:e:location']],
             [$user->status === UserStatus::Hidden ? [$ctx->t('buttons.show_profile'), 'acc:show'] : [$ctx->t('buttons.hide_profile'), 'acc:hide']],
-            [[$ctx->t('buttons.preferences'), 's:main']],
+            [[$ctx->t('buttons.more_about_me'), 'p:det'], [$ctx->t('buttons.preferences'), 's:main']],
         ]));
     }
 
@@ -60,6 +61,11 @@ class ProfileHandler
         if ($action === 'e' && in_array($args[1] ?? '', ['name', 'bio', 'location'], true)) {
             $ctx->setState('edit', $args[1]);
             app(RegistrationFlow::class)->prompt($ctx);
+
+            return;
+        }
+        if (in_array($action, ['det', 'in', 'hgt', 'lg', 'it'], true)) {
+            $this->details($ctx, $action, $args[1] ?? null);
 
             return;
         }
@@ -170,5 +176,82 @@ class ProfileHandler
 
         $ctx->clearState();
         $this->photos($ctx, $ctx->t('profile.saved'));
+    }
+
+    /** "More about me": intention, height, languages, interests (all optional, from fixed lists). */
+    public function details(Context $ctx, string $action, ?string $arg = null): void
+    {
+        $profile = $ctx->user->profile()->first();
+        if ($profile === null) {
+            return;
+        }
+        $A = \App\Support\ProfileAttributes::class;
+        // Leaving the height prompt by any other button must not keep reading later text as a height.
+        if ($action !== 'hgt' && $ctx->state()?->flow === 'edit' && $ctx->state()?->step === 'height') {
+            $ctx->clearState();
+        }
+
+        switch ($action) {
+            case 'in':
+                $this->profiles->setDetails($profile, ['intention' => $arg === 'none' ? null : $arg]);
+                break;
+            case 'hgt':
+                if ($arg === 'clear') {
+                    $ctx->clearState();
+                    $this->profiles->setDetails($profile, ['height_cm' => null]);
+                    break;
+                }
+                $ctx->setState('edit', 'height');
+                $ctx->send($ctx->t('details.height_prompt', ['min' => $A::HEIGHT_MIN, 'max' => $A::HEIGHT_MAX]),
+                    Keyboard::inline([[[$ctx->t('details.clear'), 'p:hgt:clear'], [$ctx->t('buttons.back'), 'p:det']]]));
+
+                return;
+            case 'lg':
+                if ($arg !== null && in_array($arg, $A::LANGUAGES, true)) {
+                    $current = $profile->languages ?? [];
+                    $this->profiles->setDetails($profile, ['languages' => in_array($arg, $current, true) ? array_diff($current, [$arg]) : [...$current, $arg]]);
+                }
+                $this->toggles($ctx, 'lg', $A::LANGUAGES, $profile->fresh()->languages ?? [], 'attr.language.', 'details.languages_prompt');
+
+                return;
+            case 'it':
+                if ($arg !== null && in_array($arg, $A::INTERESTS, true)) {
+                    $current = $profile->interests ?? [];
+                    if (! in_array($arg, $current, true) && count($current) >= $A::MAX_INTERESTS) {
+                        $ctx->answer($ctx->t('details.interests_max', ['max' => $A::MAX_INTERESTS]), true);
+                    } else {
+                        $this->profiles->setDetails($profile, ['interests' => in_array($arg, $current, true) ? array_diff($current, [$arg]) : [...$current, $arg]]);
+                    }
+                }
+                $this->toggles($ctx, 'it', $A::INTERESTS, $profile->fresh()->interests ?? [], 'attr.interest.', 'details.interests_prompt');
+
+                return;
+        }
+
+        $profile->refresh();
+        $rows = collect($A::INTENTIONS)->map(fn ($code) => [($profile->intention === $code ? '✅ ' : '').$ctx->t('attr.intention.'.$code), 'p:in:'.$code])
+            ->chunk(2)->map->values()->map->all()->values()->all();
+        $rows[] = [[$ctx->t('details.height_button', ['value' => $profile->height_cm ? $ctx->t('attr.height', ['cm' => $profile->height_cm]) : '—']), 'p:hgt']];
+        $rows[] = [[$ctx->t('details.languages_button'), 'p:lg'], [$ctx->t('details.interests_button'), 'p:it']];
+        $rows[] = [[$ctx->t('buttons.back_to_profile'), 'p:view']];
+        $ctx->removeButtons();
+        $ctx->send($ctx->t('details.title'), Keyboard::inline($rows));
+    }
+
+    private function toggles(Context $ctx, string $prefix, array $catalogue, array $selected, string $labelKey, string $promptKey): void
+    {
+        $rows = collect($catalogue)->map(fn ($code) => [(in_array($code, $selected, true) ? '✅ ' : '').$ctx->t($labelKey.$code), "p:{$prefix}:{$code}"])
+            ->chunk(2)->map->values()->map->all()->values()->all();
+        $rows[] = [[$ctx->t('buttons.back'), 'p:det']];
+        if ($id = $ctx->callbackMessageId()) {
+            try {
+                $ctx->tg->editText($ctx->chatId, $id, $ctx->t($promptKey), Keyboard::inline($rows));
+
+                return;
+            } catch (\App\Telegram\TelegramApiException) {
+                // fall through and send a new message
+            }
+        }
+        $ctx->send($ctx->t($promptKey), Keyboard::inline($rows));
     }
 }

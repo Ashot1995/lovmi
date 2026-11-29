@@ -9,7 +9,6 @@ use App\Exceptions\ModerationNotAllowed;
 use App\Models\AdminUser;
 use App\Models\Appeal;
 use App\Models\Block;
-use App\Models\ConversationMessage;
 use App\Models\DatingMatch;
 use App\Models\Like;
 use App\Models\Notification;
@@ -18,7 +17,6 @@ use App\Models\TelegramUpdate;
 use App\Models\User;
 use App\Services\AccountDeletionService;
 use App\Services\BlockService;
-use App\Services\ChatService;
 use App\Services\DailyLikeAllowance;
 use App\Services\DiscoveryService;
 use App\Services\LikeService;
@@ -150,24 +148,6 @@ class ReviewRegressionTest extends TestCase
         $this->assertSame('processed', $this->tap($this->ara, 'm:view:'.DatingMatch::query()->value('public_id')));
         $this->assertSent('Anna, 25', $this->ara);
         $this->assertSame(0, TelegramUpdate::query()->where('status', 'failed')->count());
-    }
-
-    // R1-04 Chat: recipient named, idle chat mode expires
-    public function test_chat_names_the_recipient_and_expires_when_idle(): void
-    {
-        app(LikeService::class)->like($this->ara, $this->anna);
-        app(LikeService::class)->like($this->anna, $this->ara);
-        $match = DatingMatch::query()->firstOrFail();
-
-        $this->tap($this->ara, 'm:chat:'.$match->public_id);
-        $this->sendText($this->ara, 'hello');
-        $this->assertSent('✓ Sent to Anna', $this->ara);
-
-        $this->travel(31)->minutes();
-        $this->sendText($this->ara, 'meant for somebody else');
-        $this->assertSent('was closed after 30 minutes', $this->ara);
-        $this->assertNotSent('meant for somebody else', $this->anna);
-        $this->assertNull($this->ara->conversationState()->first());
     }
 
     // R1-05 Restore returns a hidden member to hidden
@@ -398,32 +378,6 @@ class ReviewRegressionTest extends TestCase
         Queue::assertPushed(\App\Jobs\SendNotification::class, 1);
     }
 
-    // R1-16 Chat messages are delivered (silently) even with message notifications off, and never kept
-    public function test_chat_is_delivered_silently_when_message_notifications_are_off(): void
-    {
-        app(LikeService::class)->like($this->ara, $this->anna);
-        app(LikeService::class)->like($this->anna, $this->ara);
-        $this->anna->notificationPreferences->update(['messages' => false]);
-
-        app(ChatService::class)->send($this->ara, DatingMatch::query()->first(), 'quiet hello');
-
-        $call = collect($this->telegramCalls('sendMessage'))->last(fn ($c) => $c[1]['chat_id'] == $this->anna->telegram_id);
-        $this->assertStringContainsString('quiet hello', $call[1]['text']);
-        $this->assertTrue($call[1]['disable_notification']);
-        $this->assertSame(0, ConversationMessage::query()->count());
-    }
-
-    public function test_undeliverable_chat_message_is_not_kept(): void
-    {
-        app(LikeService::class)->like($this->ara, $this->anna);
-        app(LikeService::class)->like($this->anna, $this->ara);
-        $this->anna->update(['bot_blocked_at' => now()]);
-
-        app(ChatService::class)->send($this->ara, DatingMatch::query()->first(), 'into the void');
-
-        $this->assertSame(0, ConversationMessage::query()->count());
-    }
-
     // R1-17 Stale "Yes, delete" buttons do nothing
     public function test_old_delete_confirmation_button_does_not_delete(): void
     {
@@ -531,20 +485,6 @@ class ReviewRegressionTest extends TestCase
         $this->assertNull($this->ara->conversationState()->first());
     }
 
-    // R2-02 Re-opening the same chat restarts the idle timer
-    public function test_reopening_a_chat_restarts_the_idle_timer(): void
-    {
-        app(LikeService::class)->like($this->ara, $this->anna);
-        app(LikeService::class)->like($this->anna, $this->ara);
-        $id = DatingMatch::query()->value('public_id');
-        $this->tap($this->ara, 'm:chat:'.$id);
-        $this->travel(40)->minutes();
-
-        $this->tap($this->ara, 'chat:open:'.$id);
-        $this->sendText($this->ara, 'still here');
-        $this->assertSent('still here', $this->anna);
-    }
-
     // R2-03 A member under review cannot keep browsing from an old card or loop in "who liked me"
     public function test_member_under_review_cannot_browse_from_callbacks(): void
     {
@@ -571,18 +511,6 @@ class ReviewRegressionTest extends TestCase
         $this->anna->profile->update(['location_source' => 'shared']);
         $this->sendText($this->ara, '/search');
         $this->assertStringContainsString('km', $this->telegramCalls('sendPhoto')[1][1]['caption']);
-    }
-
-    // R2-05 Contact share arrives even with message notifications off
-    public function test_contact_share_is_delivered_with_message_notifications_off(): void
-    {
-        app(LikeService::class)->like($this->ara, $this->anna);
-        app(LikeService::class)->like($this->anna, $this->ara);
-        $this->anna->notificationPreferences->update(['messages' => false]);
-
-        app(ChatService::class)->shareContact($this->ara, DatingMatch::query()->first());
-
-        $this->assertSent('@'.$this->ara->telegram_username, $this->anna);
     }
 
     // R2-06 A held profile stays held after an edit and stays appealable

@@ -4,13 +4,13 @@ namespace App\Telegram;
 
 use App\Services\ModerationService;
 use App\Telegram\Handlers\AccountHandler;
-use App\Telegram\Handlers\ChatHandler;
 use App\Telegram\Handlers\DiscoveryHandler;
 use App\Telegram\Handlers\InfoHandler;
 use App\Telegram\Handlers\LanguageHandler;
 use App\Telegram\Handlers\LikesHandler;
 use App\Telegram\Handlers\MatchesHandler;
 use App\Telegram\Handlers\MenuHandler;
+use App\Telegram\Handlers\PremiumHandler;
 use App\Telegram\Handlers\ProfileHandler;
 use App\Telegram\Handlers\RegistrationFlow;
 use App\Telegram\Handlers\SafetyHandler;
@@ -20,7 +20,7 @@ use App\Telegram\Handlers\StartHandler;
 class Router
 {
     /** Commands registered with Telegram via setMyCommands, in menu order. */
-    public const COMMANDS = ['start', 'search', 'likes', 'matches', 'profile', 'settings', 'language', 'invite', 'help', 'privacy', 'terms', 'report', 'delete', 'cancel'];
+    public const COMMANDS = ['start', 'search', 'likes', 'matches', 'profile', 'premium', 'settings', 'language', 'invite', 'help', 'privacy', 'terms', 'paysupport', 'report', 'delete', 'cancel'];
 
     /** command => [handler, method, members only] */
     private const COMMAND_MAP = [
@@ -37,6 +37,9 @@ class Router
         'settings' => [SettingsHandler::class, 'show', true],
         'invite' => [MenuHandler::class, 'invite', true],
         'report' => [SafetyHandler::class, 'general', true],
+        'premium' => [PremiumHandler::class, 'show', true],
+        // Required by Telegram for bots that accept Stars; also reachable for restricted members.
+        'paysupport' => [PremiumHandler::class, 'support', false],
     ];
 
     /** callback prefix => [handler, members only] */
@@ -53,14 +56,16 @@ class Router
         'p' => [ProfileHandler::class, true],
         's' => [SettingsHandler::class, true],
         'r' => [SafetyHandler::class, true],
-        'chat' => [ChatHandler::class, true],
+        'pm' => [PremiumHandler::class, true],
+        'tg' => [\App\Telegram\Handlers\ContactHandler::class, true],
+        'ad' => [\App\Telegram\Handlers\AdHandler::class, true],
     ];
 
     /** Commands that never disturb an unfinished conversation. */
-    private const NEUTRAL = ['help', 'privacy', 'terms'];
+    private const NEUTRAL = ['help', 'privacy', 'terms', 'paysupport'];
 
     /** Still available to locked or restricted accounts. */
-    private const ALWAYS_ALLOWED = ['help', 'privacy', 'terms', 'delete'];
+    private const ALWAYS_ALLOWED = ['help', 'privacy', 'terms', 'delete', 'paysupport'];
 
     public function __construct(private readonly ModerationService $moderation) {}
 
@@ -132,13 +137,12 @@ class Router
         if ($state !== null) {
             match ($state->flow) {
                 'registration', 'edit' => app(RegistrationFlow::class)->message($ctx),
-                'chat' => app(ChatHandler::class)->message($ctx),
                 'report' => app(SafetyHandler::class)->message($ctx),
                 'appeal' => app(SafetyHandler::class)->appealMessage($ctx),
                 'settings' => app(SettingsHandler::class)->message($ctx),
                 default => null,
             };
-            if (in_array($state->flow, ['registration', 'edit', 'chat', 'report', 'appeal', 'settings'], true)) {
+            if (in_array($state->flow, ['registration', 'edit', 'report', 'appeal', 'settings'], true)) {
                 return;
             }
         }

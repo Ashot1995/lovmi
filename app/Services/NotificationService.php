@@ -4,7 +4,6 @@ namespace App\Services;
 
 use App\Enums\NotificationType;
 use App\Jobs\SendNotification;
-use App\Models\ConversationMessage;
 use App\Models\DatingMatch;
 use App\Models\Like;
 use App\Models\Notification;
@@ -56,25 +55,17 @@ class NotificationService
         $this->notify($recipient, NotificationType::LikeReceived, "like:{$recipient->id}:{$bucket}", ['from' => $like->liker_id]);
     }
 
+    /** A Super Like is announced individually (not throttled like ordinary likes). */
+    public function superLikeReceived(User $recipient, Like $like): void
+    {
+        $this->notify($recipient, NotificationType::SuperLike, "super:{$like->id}", ['from' => $like->liker_id]);
+    }
+
     public function matchCreated(DatingMatch $match): void
     {
         foreach ([[$match->user_low_id, $match->user_high_id], [$match->user_high_id, $match->user_low_id]] as [$to, $other]) {
             $this->notify($to, NotificationType::MatchCreated, "match:{$match->id}:{$to}", ['match' => $match->public_id, 'from' => $other]);
         }
-    }
-
-    public function messageReceived(int $recipientId, DatingMatch $match, ConversationMessage $message): void
-    {
-        $this->notify($recipientId, NotificationType::MessageReceived, "msg:{$message->id}", [
-            'match' => $match->public_id, 'message' => $message->id, 'from' => $message->sender_id,
-        ]);
-    }
-
-    public function contactShared(int $recipientId, DatingMatch $match, User $sharer): void
-    {
-        $this->notify($recipientId, NotificationType::ContactShared, "contact:{$match->id}:{$sharer->id}", [
-            'match' => $match->public_id, 'from' => $sharer->id,
-        ]);
     }
 
     /** Moderation decisions are always delivered, whatever the notification preferences say. */

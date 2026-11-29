@@ -28,6 +28,7 @@ class InfoHandler
             'safety' => $ctx->send($ctx->t('help.safety')),
             'terms' => $this->terms($ctx),
             'privacy' => $this->privacy($ctx),
+            'purchase' => $ctx->send($ctx->t('legal.purchase_terms', ['version' => config('lovmi.legal.purchase_terms_version')])),
             default => $this->help($ctx),
         };
     }

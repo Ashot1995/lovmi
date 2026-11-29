@@ -5,12 +5,13 @@ namespace App\Telegram\Handlers;
 use App\Models\DatingMatch;
 use App\Models\User;
 use App\Services\BlockService;
-use App\Services\ChatService;
+use App\Services\TelegramContact;
 use App\Services\MatchService;
 use App\Support\Html;
 use App\Telegram\Context;
 use App\Telegram\Keyboard;
 use App\Telegram\ProfileCard;
+use App\Telegram\TelegramApiException;
 
 class MatchesHandler
 {
@@ -18,7 +19,7 @@ class MatchesHandler
 
     public function __construct(
         private readonly MatchService $matches,
-        private readonly ChatService $chat,
+        private readonly TelegramContact $contact,
         private readonly BlockService $blocks,
         private readonly ProfileCard $card,
     ) {}
@@ -77,7 +78,7 @@ class MatchesHandler
 
         // Ownership check: the match must be active and the member must be one of its two sides.
         $match = $this->matches->findFor($user, (string) ($args[1] ?? ''));
-        $partner = $match ? $this->chat->partner($user, $match) : null;
+        $partner = $match ? $this->matches->partnerFor($user, $match) : null;
         if ($match === null || $partner === null) {
             $ctx->answer($ctx->t('matches.unavailable'), true);
             $ctx->removeButtons();
@@ -95,15 +96,25 @@ class MatchesHandler
             case 'view':
                 $ctx->clearState();
                 $profile = $partner->profile->load(['photos', 'city']);
-                $ctx->sendPhoto($this->card->mainPhoto($profile), $this->card->caption($profile, $ctx->locale(), null, $ctx->t('matches.card_footer')), Keyboard::inline([
-                    [[$ctx->t('buttons.chat'), "m:chat:{$id}"]],
-                    array_values(array_filter([
-                        $profile->photos->count() > 1 ? [$ctx->t('buttons.more_photos'), "m:photos:{$id}"] : null,
-                        [$ctx->t('buttons.share_contact'), "m:share:{$id}"],
-                    ])),
-                    [[$ctx->t('buttons.unmatch'), "m:unmatch:{$id}"], [$ctx->t('buttons.block'), "m:block:{$id}"]],
-                    [[$ctx->t('buttons.report'), "m:report:{$id}"], [$ctx->t('buttons.back'), 'm:list:0']],
-                ]), ['protect_content' => true]);
+                $send = function (array $contact) use ($ctx, $profile, $id): void {
+                    $footer = $ctx->t('matches.card_footer')."\n".$this->contactLine($ctx, $contact);
+                    $ctx->sendPhoto($this->card->mainPhoto($profile), $this->card->caption($profile, $ctx->locale(), null, $footer), Keyboard::inline([
+                        $contact['url'] ? [['text' => $ctx->t('buttons.open_telegram'), 'url' => $contact['url']]] : [],
+                        $profile->photos->count() > 1 ? [[$ctx->t('buttons.more_photos'), "m:photos:{$id}"]] : [],
+                        [[$ctx->t('buttons.unmatch'), "m:unmatch:{$id}"], [$ctx->t('buttons.block'), "m:block:{$id}"]],
+                        [[$ctx->t('buttons.report'), "m:report:{$id}"], [$ctx->t('buttons.back'), 'm:list:0']],
+                    ]), ['protect_content' => true]);
+                };
+                try {
+                    $send($this->contact->forMatch($partner));
+                } catch (TelegramApiException $e) {
+                    if (! TelegramContact::isPrivacyRefusal($e)) {
+                        throw $e;
+                    }
+                    // The partner tightened their privacy since the last check: re-check and show the card anyway.
+                    $this->contact->check($partner, true);
+                    $send($this->contact->forMatch($partner));
+                }
 
                 return;
 
@@ -112,28 +123,6 @@ class MatchesHandler
                 if ($extra !== []) {
                     $ctx->sendAlbum($extra, ['protect_content' => true]);
                 }
-
-                return;
-
-            case 'chat':
-                app(ChatHandler::class)->open($ctx, $match, $partner);
-
-                return;
-
-            case 'share':
-                if (blank($user->telegram_username)) {
-                    $ctx->send($ctx->t('chat.no_username'));
-
-                    return;
-                }
-                $confirm($ctx->t('chat.share_confirm', ['name' => $name, 'username' => Html::e($user->telegram_username)]), 'share_yes');
-
-                return;
-
-            case 'share_yes':
-                $ctx->removeButtons();
-                $result = $this->chat->shareContact($user, $match);
-                $ctx->send($ctx->t($result === ChatService::SENT ? 'chat.shared' : ($result === 'no_username' ? 'chat.no_username' : 'matches.unavailable'), ['name' => $name]));
 
                 return;
 
@@ -168,5 +157,19 @@ class MatchesHandler
 
                 return;
         }
+    }
+
+    /**
+     * "@username on Telegram", or an explanation when the partner has no reachable contact right now.
+     *
+     * @param  array{username: string|null, url: string|null}  $contact
+     */
+    private function contactLine(Context $ctx, array $contact): string
+    {
+        return match (true) {
+            $contact['username'] !== null => $ctx->t('matches.contact_username', ['username' => Html::e($contact['username'])]),
+            $contact['url'] !== null => $ctx->t('matches.contact_link'),
+            default => $ctx->t('matches.contact_unavailable'),
+        };
     }
 }

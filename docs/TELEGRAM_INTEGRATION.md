@@ -57,14 +57,15 @@ are cleared when processing finishes.
 | `message` (text, command, photo, location) in a private chat | routed |
 | `callback_query` (≤ 64 bytes, safe charset) | routed, always answered |
 | `my_chat_member` | `kicked` → stop notifications; `member` → resume |
-| `edited_message` | ignored (edits are not re-applied or re-relayed) |
+| `edited_message` | ignored (edits are not re-applied) |
 | groups, channels, other bots, anything else | ignored |
 | malformed payload | `invalid`, nothing stored |
 
 ## Outbound
 
 All sends use HTML parse mode with escaped user text and link previews disabled. Other members'
-profile photos and relayed messages are sent with `protect_content`.
+profile photos are sent with `protect_content`. Match notifications contain a URL button to the
+other person's Telegram profile (t.me/<username> or tg://user?id=…, checked with `getChat`).
 
 | Telegram answer | Reaction |
 |---|---|
@@ -86,3 +87,16 @@ and for `hy`, `ru`, `en` (`--descriptions` also sets the bot description texts).
 
 `php artisan lovmi:health --telegram` checks database, Redis, queue backlog, failed updates, and
 `getMe`. `GET /health` returns pass/fail per subsystem without details.
+
+
+## Payments (Telegram Stars)
+
+Allowed updates now include `pre_checkout_query` and `subscription`; payment service messages
+(`successful_payment`, `refunded_payment`) arrive as messages. These are handled before normal
+routing and are never blocked by conversation flows or rate limits. A `pre_checkout_query` is
+answered synchronously even in webhook mode (Telegram allows 10 seconds). After deploying this
+version, re-run `php artisan telegram:webhook set --url=…` so the webhook subscribes to the new
+update types. Details: MONETIZATION.md.
+
+Test environment: `TELEGRAM_TEST_ENVIRONMENT=true` with a bot created on Telegram's test server
+sends requests to `https://api.telegram.org/bot<token>/test/<method>` (free test Stars).

@@ -5,6 +5,9 @@ namespace App\Services;
 use App\Exceptions\LikeLimitExceeded;
 use App\Models\Like;
 use App\Models\User;
+use App\Monetization\Balances;
+use App\Monetization\Features;
+use App\Monetization\Membership;
 use Illuminate\Support\Facades\DB;
 
 class LikeService
@@ -17,13 +20,33 @@ class LikeService
         private readonly NotificationService $notifications,
         private readonly ReferralService $referrals,
         private readonly Metrics $metrics,
+        private readonly Membership $membership,
+        private readonly Balances $balances,
+        private readonly Features $features,
     ) {}
 
     /**
      * Likes a profile. Atomic: either the like, the consumed allowance and (if mutual) the match all
      * exist afterwards, or none of them do.
+     *
+     * Allowance order: Premium (no free counter, anti-spam ceiling) → the free 20 → purchased extra likes.
      */
     public function like(User $liker, User $target): LikeResult
+    {
+        return $this->run($liker, $target, false);
+    }
+
+    /**
+     * A Super Like: a like that is announced to the recipient and shown first in their received likes.
+     * Uses Premium's included daily Super Likes first, then purchased ones. It does not use the
+     * normal like allowance.
+     */
+    public function superLike(User $liker, User $target): LikeResult
+    {
+        return $this->run($liker, $target, true);
+    }
+
+    private function run(User $liker, User $target, bool $super): LikeResult
     {
         $limit = $this->allowance->limit();
 
@@ -32,7 +55,7 @@ class LikeService
         }
 
         try {
-            $result = $this->attempt($liker, $target, $limit);
+            $result = $this->attempt($liker, $target, $limit, $super);
         } catch (LikeLimitExceeded) {
             // The guarded increment refused: the whole transaction, including the like, was rolled back.
             $result = new LikeResult(LikeResult::LIMIT_REACHED, 0, $limit);
@@ -40,6 +63,7 @@ class LikeService
 
         if ($result->created()) {
             $this->metrics->increment('likes');
+            $this->metrics->increment('likes_'.$result->source);
             if ($result->matchCreated) {
                 $this->metrics->increment('matches');
             }
@@ -50,9 +74,9 @@ class LikeService
         return $result;
     }
 
-    private function attempt(User $liker, User $target, int $limit): LikeResult
+    private function attempt(User $liker, User $target, int $limit, bool $super): LikeResult
     {
-        return DB::transaction(function () use ($liker, $target, $limit) {
+        return DB::transaction(function () use ($liker, $target, $limit, $super) {
             // Serialises both directions of the pair so simultaneous mutual likes see each other.
             $this->matches->lockPair($liker->id, $target->id);
 
@@ -79,7 +103,26 @@ class LikeService
 
             // Serialises every like by this identity for the current allowance day.
             $usage = $this->allowance->lock($liker->identity_hash);
-            if (! $this->allowance->hasRoom($usage)) {
+            // Premium is read inside the transaction, so an expiry takes effect immediately.
+            $premium = $this->membership->isPremium($liker);
+
+            if ($super) {
+                $source = $this->takeSuperLike($liker, $usage, $premium);
+                if ($source === null) {
+                    return new LikeResult(LikeResult::NO_SUPER_LIKES, $this->allowance->remaining($liker), $limit);
+                }
+            } elseif ($premium) {
+                if (! $this->allowance->consumePremium($usage, app(Settings::class)->int('premium.daily_like_safety_cap'))) {
+                    return new LikeResult(LikeResult::SAFETY_LIMIT, 0, $limit, unlimited: true);
+                }
+                $source = 'premium';
+            } elseif ($this->allowance->hasRoom($usage)) {
+                $this->allowance->consume($usage);
+                $source = 'free';
+            } elseif ($this->balances->debit($liker->identity_hash, 'extra_likes', 1, 'like')) {
+                $this->allowance->countExtra($usage);
+                $source = 'extra';
+            } else {
                 return new LikeResult(LikeResult::LIMIT_REACHED, 0, $limit);
             }
 
@@ -87,9 +130,9 @@ class LikeService
                 'liker_id' => $liker->id,
                 'liked_id' => $target->id,
                 'usage_date' => $usage->usage_date,
+                'is_super' => $super,
                 'created_at' => now(),
             ]);
-            $this->allowance->consume($usage);
 
             $match = null;
             $reverse = Like::query()->where('liker_id', $target->id)->where('liked_id', $liker->id)->exists();
@@ -102,16 +145,37 @@ class LikeService
             if ($match?->wasRecentlyCreated) {
                 $this->notifications->matchCreated($match);
             } elseif (! $reverse) {
-                $this->notifications->likeReceived($target, $like);
+                $super ? $this->notifications->superLikeReceived($target, $like) : $this->notifications->likeReceived($target, $like);
             }
 
             return new LikeResult(
                 LikeResult::CREATED,
-                max(0, min($usage->quota, $limit) - $usage->used),
+                $premium ? 0 : max(0, min($usage->quota, $limit) - $usage->used),
                 $limit,
                 $match,
                 (bool) $match?->wasRecentlyCreated,
+                unlimited: $premium,
+                source: $super ? 'super' : $source,
             );
         });
+    }
+
+    /** Included daily Super Likes (Premium) first, then the purchased balance, as the feature mode allows. */
+    private function takeSuperLike(User $liker, \App\Models\DailyLikeUsage $usage, bool $premium): ?string
+    {
+        $mode = $this->features->mode('super_like');
+        if ($mode === 'disabled') {
+            return null;
+        }
+        if ($premium && in_array($mode, ['premium', 'premium_purchase'], true)
+            && $this->allowance->consumeSuper($usage, app(Settings::class)->int('premium.daily_super_likes'))) {
+            return 'included';
+        }
+        if (in_array($mode, ['purchase', 'premium_purchase'], true)
+            && $this->balances->debit($liker->identity_hash, 'super_likes', 1, 'super_like')) {
+            return 'purchased';
+        }
+
+        return null;
     }
 }

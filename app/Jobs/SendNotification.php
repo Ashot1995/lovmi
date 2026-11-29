@@ -3,12 +3,12 @@
 namespace App\Jobs;
 
 use App\Enums\NotificationType;
-use App\Models\ConversationMessage;
 use App\Models\Notification;
 use App\Models\User;
 use App\Services\BlockService;
 use App\Services\DiscoveryService;
 use App\Services\MatchService;
+use App\Services\TelegramContact;
 use App\Services\Metrics;
 use App\Support\Html;
 use App\Telegram\Keyboard;
@@ -22,6 +22,9 @@ use Throwable;
 
 class SendNotification implements ShouldQueue
 {
+    /** One re-send per run when Telegram refuses a profile-link button for privacy reasons. */
+    private bool $retriedWithoutLink = false;
+
     use Queueable;
 
     public int $tries = 6;
@@ -77,9 +80,8 @@ class SendNotification implements ShouldQueue
             return;
         }
         $muted = ! $this->wanted($user, $notification->type);
-        // A relayed chat message is content, not a nudge: with message notifications off it is still
-        // delivered, silently. Everything else that is switched off is skipped.
-        if ($muted && ! in_array($notification->type, [NotificationType::MessageReceived, NotificationType::ContactShared], true)) {
+        // Notifications the member switched off are skipped.
+        if ($muted) {
             $this->finish($notification, 'skipped', 'disabled_by_user');
 
             return;
@@ -98,6 +100,12 @@ class SendNotification implements ShouldQueue
             return;
         }
 
+        $this->deliverRendered($notification, $user, $telegram, $matches, $discovery, $metrics, $quiet);
+    }
+
+    private function deliverRendered(Notification $notification, User $user, TelegramClient $telegram, MatchService $matches, DiscoveryService $discovery, Metrics $metrics, bool $quiet): void
+    {
+        $payload = $notification->payload ?? [];
         $locale = $user->locale ?? config('lovmi.fallback_locale');
         $message = $this->render($notification, $user, $locale, $matches, $discovery);
         if ($message === null) {
@@ -107,12 +115,26 @@ class SendNotification implements ShouldQueue
         }
 
         try {
-            $telegram->sendMessage($user->telegram_id, $message[0], $message[1], [
-                // Quiet hours: delivered silently instead of being dropped.
-                'disable_notification' => ($quiet || $muted) ?: null,
-                'protect_content' => $notification->type === NotificationType::MessageReceived ? true : null,
-            ]);
+            // Quiet hours: delivered silently instead of being dropped.
+            $extra = ['disable_notification' => $quiet ?: null];
+            isset($message[2])
+                // With a photo (the match notification shows the matched person).
+                ? $telegram->sendPhoto($user->telegram_id, $message[2], $message[0], $message[1], $extra + ['protect_content' => true])
+                : $telegram->sendMessage($user->telegram_id, $message[0], $message[1], $extra);
         } catch (TelegramApiException $e) {
+            if ($notification->type === NotificationType::MatchCreated && TelegramContact::isPrivacyRefusal($e) && ! $this->retriedWithoutLink) {
+                // The partner's privacy settings no longer allow the profile link: re-check their contact
+                // and send the hand-over again (with a username, or with the "view profile" button).
+                $this->retriedWithoutLink = true;
+                $match = $matches->findFor($user, (string) ($payload['match'] ?? ''));
+                $other = $match ? $matches->partnerFor($user, $match) : null;
+                if ($other !== null) {
+                    app(TelegramContact::class)->check($other, true);
+                }
+                $this->deliverRendered($notification, $user, $telegram, $matches, $discovery, $metrics, $quiet);
+
+                return;
+            }
             if ($e->isRecipientUnavailable()) {
                 // The member blocked the bot or is gone: stop trying.
                 $user->forceFill(['bot_blocked_at' => now()])->save();
@@ -150,10 +172,6 @@ class SendNotification implements ShouldQueue
     {
         $notification->update(['status' => $status, 'error' => $error, 'claimed_at' => null, 'sent_at' => $status === 'sent' ? now() : null]);
 
-        // A relayed message is never kept: delivered or not, its body is deleted once the job ends.
-        if ($notification->type === NotificationType::MessageReceived) {
-            ConversationMessage::query()->whereKey($notification->payload['message'] ?? 0)->delete();
-        }
     }
 
     private function wanted(User $user, NotificationType $type): bool
@@ -163,9 +181,11 @@ class SendNotification implements ShouldQueue
         return match ($type) {
             NotificationType::LikeReceived => $prefs?->likes ?? true,
             NotificationType::MatchCreated => $prefs?->matches ?? true,
-            NotificationType::MessageReceived, NotificationType::ContactShared => $prefs?->messages ?? true,
+            // Lovmi no longer relays messages; old rows of these types are skipped.
+            NotificationType::MessageReceived, NotificationType::ContactShared => false,
             NotificationType::Reminder => ($prefs?->reminders ?? true) && $user->isActive(),
-            NotificationType::Moderation => true,
+            NotificationType::Moderation, NotificationType::Premium => true,
+            NotificationType::SuperLike => $prefs?->likes ?? true,
         };
     }
 
@@ -203,42 +223,34 @@ class SendNotification implements ShouldQueue
                 return [trans_choice('bot.notify.like', $count, ['count' => $count], $locale), Keyboard::inline([[[$t('buttons.see_likes'), 'menu:likes']]])];
 
             case NotificationType::MatchCreated:
+                // The match notification is the hand-over to Telegram: photo, name, @username and one
+                // button opening the person's Telegram profile. Only for an active match, without a
+                // block, and only the other member's contact (never a phone number).
                 $match = $matches->findFor($user, (string) ($payload['match'] ?? ''));
-                $other = $match ? User::query()->with('profile')->find($match->otherUserId($user)) : null;
+                $other = $match ? $matches->partnerFor($user, $match) : null;
                 if ($other?->profile === null) {
                     return null;
                 }
+                // Nothing of the contact unless the partner consented to sharing it with matches.
+                ['username' => $username, 'url' => $url] = app(TelegramContact::class)->forMatch($other);
+                $name = Html::e($other->profile->display_name);
+                $line = match (true) {
+                    $username !== null => $t('matches.contact_username', ['username' => Html::e($username)]),
+                    $url !== null => $t('matches.contact_link'),
+                    default => $t('matches.contact_unavailable'),
+                };
 
                 return [
-                    $t('notify.match', ['name' => Html::e($other->profile->display_name)]),
-                    Keyboard::inline([
-                        [[$t('buttons.view_profile'), 'm:view:'.$match->public_id], [$t('buttons.chat'), 'm:chat:'.$match->public_id]],
-                        [[$t('buttons.keep_browsing'), 'menu:search']],
-                    ]),
+                    $t('notify.match', ['name' => $name])."\n\n".$line,
+                    $url !== null
+                        ? Keyboard::inline([[['text' => $t('buttons.open_telegram_of', ['name' => $other->profile->display_name]), 'url' => $url]]])
+                        : Keyboard::inline([[[$t('buttons.view_profile'), 'm:view:'.$match->public_id]]]),
+                    $other->profile->photos()->value('telegram_file_id'),
                 ];
 
             case NotificationType::MessageReceived:
-                $match = $matches->findFor($user, (string) ($payload['match'] ?? ''));
-                $message = ConversationMessage::query()->with('sender.profile')->find($payload['message'] ?? 0);
-                if ($match === null || $message === null || $message->sender?->profile === null) {
-                    return null;
-                }
-
-                return [
-                    $t('notify.message', ['name' => Html::e($message->sender->profile->display_name), 'text' => Html::e($message->body)]),
-                    Keyboard::inline([[[$t('buttons.reply'), 'chat:open:'.$match->public_id]]]),
-                ];
-
             case NotificationType::ContactShared:
-                $match = $matches->findFor($user, (string) ($payload['match'] ?? ''));
-                $sharer = $match ? User::query()->with('profile')->find($match->otherUserId($user)) : null;
-                // Shared only with explicit consent, and only a public @username.
-                if ($sharer?->profile === null || blank($sharer->telegram_username)
-                    || ! DB::table('contact_shares')->where('match_id', $match->id)->where('user_id', $sharer->id)->exists()) {
-                    return null;
-                }
-
-                return [$t('notify.contact', ['name' => Html::e($sharer->profile->display_name), 'username' => Html::e($sharer->telegram_username)]), null];
+                return null;
 
             case NotificationType::Moderation:
                 $kind = (string) ($payload['kind'] ?? '');
@@ -252,6 +264,19 @@ class SendNotification implements ShouldQueue
 
             case NotificationType::Reminder:
                 return [$t('notify.reminder'), Keyboard::inline([[[$t('buttons.keep_browsing'), 'menu:search']]])];
+
+            case NotificationType::SuperLike:
+                // Never reveals who: the recipient finds the Super Like at the top of "who liked me".
+                return $user->isActive() ? [$t('notify.super_like'), Keyboard::inline([[[$t('buttons.see_likes'), 'menu:likes']]])] : null;
+
+            case NotificationType::Premium:
+                $kind = (string) ($payload['kind'] ?? '');
+
+                return [$t('premium.notify_'.$kind, [
+                    'quantity' => (int) ($payload['quantity'] ?? 0),
+                    'stars' => (int) ($payload['stars'] ?? 0),
+                    'until' => (string) ($payload['until'] ?? ''),
+                ]), Keyboard::inline([[[$t('buttons.premium'), 'pm:main']]])];
         }
 
         return null;

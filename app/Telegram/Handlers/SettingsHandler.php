@@ -17,7 +17,7 @@ class SettingsHandler
 
     private const QUIET_PRESETS = ['22-8', '23-7', '0-9'];
 
-    private const SWITCHES = ['matches', 'likes', 'messages', 'reminders'];
+    private const SWITCHES = ['matches', 'likes', 'reminders'];
 
     public function __construct(private readonly BlockService $blocks) {}
 
@@ -35,7 +35,7 @@ class SettingsHandler
             [[$ctx->t('buttons.set_distance'), 's:dist'], [$ctx->t('buttons.edit_location'), 'p:e:location']],
             [[$ctx->t('buttons.set_notifications'), 's:notif'], [$ctx->t('buttons.set_quiet'), 's:quiet']],
             [[$ctx->t('buttons.set_language'), 's:lang'], [$ctx->t('buttons.set_privacy'), 's:privacy']],
-            [[$ctx->t('buttons.blocked_list'), 's:blocked']],
+            [[$ctx->t('buttons.filters'), 's:f'], [$ctx->t('buttons.blocked_list'), 's:blocked']],
             [$ctx->user->status === UserStatus::Hidden ? [$ctx->t('buttons.show_profile'), 'acc:show'] : [$ctx->t('buttons.hide_profile'), 'acc:hide']],
             [[$ctx->t('buttons.delete_account'), 'acc:delete']],
         ]));
@@ -156,6 +156,12 @@ class SettingsHandler
                 $prefs->update(['show_distance' => ! $prefs->show_distance]);
                 $ctx->removeButtons();
                 $ctx->send($ctx->t($prefs->show_distance ? 'settings.distance_shown' : 'settings.distance_hidden'));
+
+                return;
+
+            case 'f':
+                // Advanced filters: s:f, s:f:<filter>, s:f:<filter>:<value>
+                app(FiltersHandler::class)->callback($ctx, array_slice($args, 1));
 
                 return;
 

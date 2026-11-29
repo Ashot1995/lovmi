@@ -2,6 +2,7 @@
 
 namespace App\Filament\Support;
 
+use App\Services\DailyLikeAllowance;
 use App\Services\Settings;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -72,7 +73,7 @@ class DashboardStats
         $referrals = DB::table('referrals')->selectRaw('COUNT(*) AS total, COUNT(profile_completed_at) AS converted')->first();
 
         // Same allowance day as the bot uses (configured reset timezone); one row per identity per day.
-        $usage = DB::table('daily_like_usage')->where('usage_date', app(\App\Services\DailyLikeAllowance::class)->today())->selectRaw(
+        $usage = DB::table('daily_like_usage')->where('usage_date', app(DailyLikeAllowance::class)->today())->selectRaw(
             'COUNT(*) FILTER (WHERE used >= 1) AS users,
              COALESCE(AVG(used) FILTER (WHERE used >= 1), 0) AS average,
              COUNT(*) FILTER (WHERE used >= quota) AS exhausted',

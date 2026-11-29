@@ -280,7 +280,7 @@ class LikeLimitTest extends TestCase
         $this->sendText($telegramId, '/start');
         $reborn = User::query()->where('telegram_id', $telegramId)->firstOrFail();
         $this->assertNotSame($this->liker->id, $reborn->id);
-        $reborn->update(['status' => 'active']);
+        $reborn->update(['status' => 'active', 'contact_consent_at' => now(), 'contact_method' => 'username']);
         \App\Models\Profile::query()->create([
             'user_id' => $reborn->id, 'display_name' => 'Again', 'birth_date' => now()->subYears(30)->toDateString(), 'gender' => 'man',
             'country_code' => 'AM', 'photos_count' => 1, 'is_complete' => true, 'moderation_status' => 'approved',
@@ -325,6 +325,8 @@ class LikeLimitTest extends TestCase
 
         $this->assertSame(20, app(DailyLikeAllowance::class)->remaining($this->liker));
         $this->assertSame(20, app(DailyLikeAllowance::class)->remaining($other));
-        $this->assertFalse(config('lovmi.features.extra_likes'));
+        // Purchases are off by default: nobody can buy their way past the free limit.
+        $this->assertFalse(app(\App\Monetization\Features::class)->paymentsOpen());
+        $this->assertFalse(app(\App\Monetization\Features::class)->purchasable('extra_likes'));
     }
 }

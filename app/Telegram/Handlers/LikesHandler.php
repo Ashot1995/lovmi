@@ -24,11 +24,45 @@ class LikesHandler
         private readonly ProfileCard $card,
     ) {}
 
+    /** Who may open the list: everyone, Premium only, or nobody (Features "who_liked_me"). */
+    private function access(Context $ctx): string
+    {
+        $features = app(\App\Monetization\Features::class);
+        $mode = $features->mode('who_liked_me');
+
+        return match (true) {
+            $mode === 'disabled' => 'disabled',
+            $features->includedFor('who_liked_me', $ctx->user) => 'full',
+            default => 'count_only',
+        };
+    }
+
     public function start(Context $ctx, ?string $argument = null): void
     {
         $user = $ctx->user->load(['profile', 'preferences']);
+        $access = $this->access($ctx);
+        if ($access === 'disabled') {
+            $ctx->send($ctx->t('received.disabled'));
+
+            return;
+        }
+        if ($access === 'count_only') {
+            // Free members in Premium-only mode: the real number, no profile data, an honest upgrade offer.
+            $count = $this->discovery->receivedLikes($user)->count();
+            $ctx->clearState();
+            $ctx->send($ctx->t($count > 0 ? 'received.locked' : 'received.empty', ['count' => $count]),
+                Keyboard::inline(array_values(array_filter([
+                    $count > 0 ? [[$ctx->t('buttons.premium'), 'pm:main']] : null,
+                    [[$ctx->t('buttons.keep_browsing'), 'menu:search']],
+                ]))));
+
+            return;
+        }
         if ($user->status === UserStatus::Active && ! app(\App\Services\Eligibility::class)->isDiscoverable($user)) {
             $ctx->clearState();
+            if (app(ContactHandler::class)->gate($ctx)) {
+                return;
+            }
             app(ProfileHandler::class)->show($ctx, $ctx->t('discovery.under_review'));
 
             return;
@@ -47,8 +81,10 @@ class LikesHandler
         $profile = $like->liker->profile;
         $id = $like->liker->public_id;
         $limit = $this->allowance->limit();
-        $footer = $ctx->t('received.footer', ['count' => $count])."\n"
-            .$ctx->t('likes.remaining', ['remaining' => $this->allowance->remaining($user), 'limit' => $limit]);
+        $footer = ($like->is_super ? $ctx->t('received.super_badge')."\n" : '').$ctx->t('received.footer', ['count' => $count])."\n"
+            .(app(\App\Monetization\Membership::class)->isPremium($user)
+                ? $ctx->t('likes.unlimited')
+                : $ctx->t('likes.remaining', ['remaining' => $this->allowance->remaining($user), 'limit' => $limit]));
 
         $ctx->sendPhoto($this->card->mainPhoto($profile), $this->card->caption($profile, $ctx->locale(), null, $footer), Keyboard::inline([
             [[$ctx->t('buttons.like_back'), "l:like:{$id}"], [$ctx->t('buttons.skip'), "l:skip:{$id}"]],
@@ -68,6 +104,14 @@ class LikesHandler
         $action = $args[0] ?? '';
         $publicId = $args[1] ?? '';
         $user = $ctx->user;
+
+        // The list is the only way to reach these profiles: the same access rule applies to every button.
+        if ($this->access($ctx) !== 'full') {
+            $ctx->answer($ctx->t('received.premium_only'), true);
+            $ctx->removeButtons();
+
+            return;
+        }
 
         // The person must really have a pending like for this member: no arbitrary profile access.
         $target = User::query()->with('profile.photos')->where('public_id', $publicId)->first();
@@ -98,7 +142,17 @@ class LikesHandler
 
                     return;
                 }
-                $ctx->answer($result->created() ? $ctx->t('likes.sent', ['remaining' => $result->remaining, 'limit' => $result->limit]) : $ctx->t('errors.profile_unavailable'));
+                if ($result->status === \App\Services\LikeResult::SAFETY_LIMIT) {
+                    $ctx->answer($ctx->t('likes.safety_limit'), true);
+
+                    return;
+                }
+                $ctx->answer(match (true) {
+                    ! $result->created() => $ctx->t('errors.profile_unavailable'),
+                    $result->unlimited => $ctx->t('likes.sent_unlimited'),
+                    $result->source === 'extra' => $ctx->t('likes.sent_extra', ['balance' => app(\App\Monetization\Balances::class)->get($user->identity_hash, 'extra_likes')]),
+                    default => $ctx->t('likes.sent', ['remaining' => $result->remaining, 'limit' => $result->limit]),
+                });
                 break;
 
             case 'skip':

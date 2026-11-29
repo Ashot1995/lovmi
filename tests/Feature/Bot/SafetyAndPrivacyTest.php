@@ -284,7 +284,8 @@ class SafetyAndPrivacyTest extends TestCase
         $this->assertSame(UserStatus::Hidden, $this->anna->fresh()->status);
         $this->assertNotContains($this->anna->id, $this->reachableFor($karen));
         $this->assertSame(1, app(\App\Services\MatchService::class)->activeFor($this->ara)->count());
-        $this->assertSame('sent', app(\App\Services\ChatService::class)->send($this->ara, DatingMatch::query()->first(), 'still here?'));
+        // The match (and the Telegram contact behind it) stays available to both.
+        $this->assertNotNull(app(\App\Services\MatchService::class)->partnerFor($this->ara, DatingMatch::query()->first()));
     }
 
     public function test_account_deletion_removes_personal_data_immediately(): void

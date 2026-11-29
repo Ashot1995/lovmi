@@ -195,7 +195,7 @@ class ConcurrencyTest extends TestCase
         return $results;
     }
 
-    public function test_account_deletion_racing_block_report_and_chat_never_deadlocks(): void
+    public function test_account_deletion_racing_block_and_report_never_deadlocks(): void
     {
         config(['lovmi.moderation.auto_hide_reports' => 2]);
 
@@ -204,7 +204,7 @@ class ConcurrencyTest extends TestCase
             $x = User::factory()->member(['gender' => 'man'])->create();
             $y = User::factory()->member(['gender' => 'man'])->create();
             $z = User::factory()->member(['gender' => 'man'])->create();
-            // A match with x (chat + block paths), a pending like from y, an earlier report from z.
+            // A match with x (block path ends it), a pending like from y, an earlier report from z.
             app(LikeService::class)->like($x, $leaver);
             app(LikeService::class)->like($leaver, $x);
             app(LikeService::class)->like($y, $leaver);
@@ -216,7 +216,6 @@ class ConcurrencyTest extends TestCase
                 fn () => app(\App\Services\AccountDeletionService::class)->delete(User::query()->findOrFail($ids[0])) ? 'deleted' : 'not-deleted',
                 fn () => app(\App\Services\BlockService::class)->block(User::query()->findOrFail($ids[1]), User::query()->findOrFail($ids[0])) ? 'blocked' : 'noop',
                 fn () => (app(\App\Services\ReportService::class)->create(User::query()->findOrFail($ids[2]), User::query()->findOrFail($ids[0]), \App\Enums\ReportCategory::Fake, null) ? 'reported' : 'noop'),
-                fn () => app(\App\Services\ChatService::class)->send(User::query()->findOrFail($ids[1]), DatingMatch::query()->findOrFail($ids[3]), 'hello'),
             ]);
 
             $context = "round {$round}: ".implode(' | ', $results);
@@ -224,7 +223,6 @@ class ConcurrencyTest extends TestCase
             $this->assertSame('deleted', $results[0], $context);
             $this->assertContains($results[1], ['blocked', 'noop'], $context);
             $this->assertContains($results[2], ['reported', 'noop'], $context);
-            $this->assertContains($results[3], ['sent', 'not_allowed'], $context);
             $this->assertSame('deleted', User::query()->find($ids[0])->status->value, "round {$round}");
         }
     }
@@ -268,5 +266,72 @@ class ConcurrencyTest extends TestCase
             $this->assertSame(['reported', 'reported'], $results, "round {$round}");
             $this->assertSame('held', $target->profile->fresh()->moderation_status->value, "round {$round}");
         }
+    }
+
+    // --- monetisation -----------------------------------------------------------------------------
+
+    public function test_simultaneous_likes_cannot_overspend_purchased_likes(): void
+    {
+        $liker = User::factory()->member(['gender' => 'man'])->create();
+        foreach (User::factory()->count(20)->member()->create() as $t) {
+            app(LikeService::class)->like($liker, $t);
+        }
+        app(\App\Monetization\Balances::class)->credit($liker->identity_hash, 'extra_likes', 5, 'grant');
+        $targets = User::factory()->count(12)->member()->create();
+
+        $results = $this->race($targets->map(fn (User $t) => [$liker->id, $t->id])->all());
+
+        $this->assertSame(5, array_count_values($results)['created'] ?? 0, json_encode(array_count_values($results)));
+        $this->assertSame(0, app(\App\Monetization\Balances::class)->get($liker->identity_hash, 'extra_likes'));
+        $this->assertSame(25, Like::query()->where('liker_id', $liker->id)->count());
+        $this->assertSame(20, (int) DailyLikeUsage::query()->value('used'), 'the free counter never exceeds 20');
+    }
+
+    public function test_simultaneous_super_likes_cannot_overspend(): void
+    {
+        $liker = User::factory()->member(['gender' => 'man'])->create();
+        app(\App\Monetization\Balances::class)->credit($liker->identity_hash, 'super_likes', 2, 'grant');
+        $ids = User::factory()->count(6)->member()->create()->modelKeys();
+        $likerId = $liker->id;
+
+        $results = $this->raceCallables(array_map(fn (int $id) => fn () => app(LikeService::class)
+            ->superLike(User::query()->findOrFail($likerId), User::query()->findOrFail($id))->status, $ids));
+
+        $this->assertSame(2, array_count_values($results)['created'] ?? 0, json_encode($results));
+        $this->assertSame(4, array_count_values($results)['no_super_likes'] ?? 0, json_encode($results));
+        $this->assertSame(0, app(\App\Monetization\Balances::class)->get($liker->identity_hash, 'super_likes'));
+    }
+
+    public function test_simultaneous_premium_likes_are_all_accepted_and_never_touch_the_free_counter(): void
+    {
+        $liker = User::factory()->member(['gender' => 'man'])->create();
+        \App\Models\Subscription::query()->create(['user_id' => $liker->id, 'identity_hash' => $liker->identity_hash, 'source' => 'complimentary',
+            'status' => 'active', 'started_at' => now(), 'current_period_end' => now()->addDays(30)]);
+        $targets = User::factory()->count(30)->member()->create();
+
+        $results = $this->race($targets->map(fn (User $t) => [$liker->id, $t->id])->all());
+
+        $this->assertSame(['created' => 30], array_count_values($results));
+        $this->assertSame(0, (int) DailyLikeUsage::query()->value('used'));
+        $this->assertSame(30, (int) DailyLikeUsage::query()->value('premium_used'));
+    }
+
+    public function test_the_same_payment_processed_by_parallel_workers_is_granted_once(): void
+    {
+        $member = User::factory()->member()->create();
+        app(\App\Monetization\Features::class)->set('payments', 'enabled', null);
+        \App\Models\Product::query()->update(['is_active' => true]);
+        [, $order] = app(\App\Monetization\OrderService::class)->create($member, \App\Models\Product::query()->where('code', 'extra_likes_10')->firstOrFail());
+        $payment = ['currency' => 'XTR', 'total_amount' => $order->stars, 'invoice_payload' => \App\Monetization\InvoicePayload::make($order->public_id), 'telegram_payment_charge_id' => 'parallel-charge-1'];
+        $tgId = $member->telegram_id;
+
+        $results = $this->raceCallables(array_fill(0, 8, fn () => app(\App\Monetization\PaymentProcessor::class)->receivePayment($payment, $tgId)?->status ?? 'none'));
+
+        foreach ($results as $r) {
+            $this->assertSame('processed', $r, json_encode($results));
+        }
+        $this->assertSame(1, \App\Models\Payment::query()->count());
+        $this->assertSame(10, app(\App\Monetization\Balances::class)->get($member->identity_hash, 'extra_likes'));
+        $this->assertSame(1, DB::table('balance_ledger')->where('reason', 'purchase')->count());
     }
 }

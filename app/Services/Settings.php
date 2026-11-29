@@ -13,9 +13,19 @@ class Settings
         // The free release promises everyone the same 20 likes: it can be lowered, never raised above 20.
         'likes.daily_limit' => ['lovmi.likes.daily_limit', 1, 20],
         'discovery.skip_cooldown_days' => ['lovmi.discovery.skip_cooldown_days', 0, 365],
-        'chat.retention_days' => ['lovmi.chat.retention_days', 1, 365],
         // At least two independent reporters, so one account cannot hide someone.
         'moderation.auto_hide_reports' => ['lovmi.moderation.auto_hide_reports', 2, 100],
+        // Monetisation allowances and tuning (all editable in the admin panel).
+        'premium.daily_super_likes' => ['lovmi.monetization.premium_daily_super_likes', 0, 50],
+        'premium.monthly_boost_credits' => ['lovmi.monetization.premium_monthly_boost_credits', 0, 10],
+        'premium.daily_like_safety_cap' => ['lovmi.monetization.premium_daily_like_safety_cap', 50, 5000],
+        'boost.credit_minutes' => ['lovmi.monetization.boost_credit_minutes', 10, 1440],
+        'undo.daily_limit' => ['lovmi.monetization.undo_daily_limit', 1, 1000],
+        'undo.window_minutes' => ['lovmi.monetization.undo_window_minutes', 1, 1440],
+        'priority.premium_weight' => ['lovmi.monetization.priority_premium_weight', 0, 100],
+        'priority.boost_weight' => ['lovmi.monetization.priority_boost_weight', 0, 200],
+        'ads.interval' => ['lovmi.monetization.ads_interval', 3, 1000],
+        'orders.ttl_minutes' => ['lovmi.monetization.order_ttl_minutes', 5, 1440],
     ];
 
     public function int(string $key): int

@@ -4,22 +4,35 @@ namespace App\Providers\Filament;
 
 use App\Filament\Pages\Auth\Login;
 use App\Filament\Pages\Dashboard;
+use App\Models\AdCampaign;
 use App\Models\AdminUser;
 use App\Models\Appeal;
 use App\Models\AuditLog;
+use App\Models\FinancialAuditLog;
 use App\Models\ModerationAction;
+use App\Models\Payment;
+use App\Models\PaymentEvent;
+use App\Models\Product;
 use App\Models\Profile;
 use App\Models\Report;
+use App\Models\Subscription;
 use App\Models\User;
+use App\Policies\AdCampaignPolicy;
 use App\Policies\AdminUserPolicy;
 use App\Policies\AppealPolicy;
 use App\Policies\AuditLogPolicy;
+use App\Policies\FinancialAuditLogPolicy;
 use App\Policies\ModerationActionPolicy;
+use App\Policies\PaymentEventPolicy;
+use App\Policies\PaymentPolicy;
+use App\Policies\ProductPolicy;
 use App\Policies\ProfilePolicy;
 use App\Policies\ReportPolicy;
+use App\Policies\SubscriptionPolicy;
 use App\Policies\UserPolicy;
 use App\Services\AuditLogger;
 use Filament\Auth\MultiFactor\App\AppAuthentication;
+use Filament\Auth\MultiFactor\Http\Middleware\EnsureMultiFactorAuthenticationIsEnabled;
 use Filament\Http\Middleware\Authenticate;
 use Filament\Http\Middleware\AuthenticateSession;
 use Filament\Http\Middleware\DisableBladeIconComponents;
@@ -27,7 +40,9 @@ use Filament\Http\Middleware\DispatchServingFilamentEvent;
 use Filament\Panel;
 use Filament\PanelProvider;
 use Filament\Support\Colors\Color;
+use Illuminate\Auth\Events\Failed;
 use Illuminate\Auth\Events\Login as LoginEvent;
+use Illuminate\Auth\Events\Logout;
 use Illuminate\Cookie\Middleware\AddQueuedCookiesToResponse;
 use Illuminate\Cookie\Middleware\EncryptCookies;
 use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
@@ -36,6 +51,7 @@ use Illuminate\Session\Middleware\StartSession;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\View\Middleware\ShareErrorsFromSession;
+use Livewire\Livewire;
 
 class AdminPanelProvider extends PanelProvider
 {
@@ -59,7 +75,7 @@ class AdminPanelProvider extends PanelProvider
             ->colors([
                 'primary' => Color::Rose,
             ])
-            ->navigationGroups(['Moderation', 'Records', 'Administration'])
+            ->navigationGroups(['Moderation', 'Monetization', 'Records', 'Administration'])
             ->discoverResources(in: app_path('Filament/Resources'), for: 'App\Filament\Resources')
             ->discoverPages(in: app_path('Filament/Pages'), for: 'App\Filament\Pages')
             ->pages([
@@ -92,22 +108,29 @@ class AdminPanelProvider extends PanelProvider
         Gate::policy(ModerationAction::class, ModerationActionPolicy::class);
         Gate::policy(AuditLog::class, AuditLogPolicy::class);
         Gate::policy(AdminUser::class, AdminUserPolicy::class);
+        // Monetization: read-only financial records and configuration; nothing is ever deletable.
+        Gate::policy(Product::class, ProductPolicy::class);
+        Gate::policy(Subscription::class, SubscriptionPolicy::class);
+        Gate::policy(Payment::class, PaymentPolicy::class);
+        Gate::policy(PaymentEvent::class, PaymentEventPolicy::class);
+        Gate::policy(AdCampaign::class, AdCampaignPolicy::class);
+        Gate::policy(FinancialAuditLog::class, FinancialAuditLogPolicy::class);
 
-        Event::listen(\Illuminate\Auth\Events\Failed::class, function (\Illuminate\Auth\Events\Failed $event): void {
+        Event::listen(Failed::class, function (Failed $event): void {
             if ($event->guard === 'admin') {
                 // The typed email only (never the password); the account id when it exists.
                 app(AuditLogger::class)->log('admin.login_failed', $event->user instanceof AdminUser ? $event->user : null,
                     ['email' => mb_substr((string) ($event->credentials['email'] ?? ''), 0, 255)], null);
             }
         });
-        Event::listen(\Illuminate\Auth\Events\Logout::class, function (\Illuminate\Auth\Events\Logout $event): void {
+        Event::listen(Logout::class, function (Logout $event): void {
             if ($event->guard === 'admin' && $event->user instanceof AdminUser) {
                 app(AuditLogger::class)->log('admin.logout', $event->user, [], $event->user->id);
             }
         });
         // Livewire update requests re-run this middleware too, so a removed authenticator takes effect
         // on an already-open page, not only on the next full page load.
-        \Livewire\Livewire::addPersistentMiddleware([\Filament\Auth\MultiFactor\Http\Middleware\EnsureMultiFactorAuthenticationIsEnabled::class]);
+        Livewire::addPersistentMiddleware([EnsureMultiFactorAuthenticationIsEnabled::class]);
 
         Event::listen(LoginEvent::class, function (LoginEvent $event): void {
             if ($event->guard !== 'admin' || ! $event->user instanceof AdminUser) {

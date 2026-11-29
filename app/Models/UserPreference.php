@@ -13,6 +13,10 @@ class UserPreference extends Model
     protected function casts(): array
     {
         return [
+            'filter_has_bio' => 'boolean',
+            'filter_interests' => 'array',
+            'filter_languages' => 'array',
+            'filter_intentions' => 'array',
             'interested_in' => InterestedIn::class,
             'show_distance' => 'boolean',
         ];

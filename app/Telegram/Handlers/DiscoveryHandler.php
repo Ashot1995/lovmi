@@ -35,6 +35,10 @@ class DiscoveryHandler
             return;
         }
 
+        if (app(ContactHandler::class)->gate($ctx)) {
+            return;
+        }
+
         $moderation = $ctx->user->profile()->first()?->moderation_status?->value;
         if (! in_array($moderation, $this->eligibility->visibleModerationStatuses(), true)) {
             app(ProfileHandler::class)->show($ctx, $ctx->t('discovery.under_review'));
@@ -61,13 +65,26 @@ class DiscoveryHandler
             return;
         }
 
-        $profile = $next['profile'];
+        $this->renderCard($ctx, $user, $next['profile'], $next['distance_km']);
+    }
+
+    /** Sends one discovery card (also used to bring back a profile after "undo"). */
+    private function renderCard(Context $ctx, User $user, \App\Models\Profile $profile, ?float $distanceKm): void
+    {
         $id = $profile->user->public_id;
         $limit = $this->allowance->limit();
-        $footer = $ctx->t('likes.remaining', ['remaining' => $this->allowance->remaining($user), 'limit' => $limit]);
+        $premium = app(\App\Monetization\Membership::class)->isPremium($user);
+        $footer = $premium
+            ? $ctx->t('likes.unlimited')
+            : $ctx->t('likes.remaining', ['remaining' => $this->allowance->remaining($user), 'limit' => $limit]);
 
+        $features = app(\App\Monetization\Features::class);
         $rows = [
             [[$ctx->t('buttons.like'), "d:like:{$id}"], [$ctx->t('buttons.skip'), "d:skip:{$id}"]],
+            array_values(array_filter([
+                $features->isOn('super_like') ? [$ctx->t('buttons.super_like'), "d:super:{$id}"] : null,
+                app(\App\Monetization\UndoService::class)->available($user) ? [$ctx->t('buttons.undo'), 'd:undo'] : null,
+            ])),
             array_values(array_filter([
                 $profile->photos->count() > 1 ? [$ctx->t('buttons.more_photos'), "d:photos:{$id}"] : null,
                 [$ctx->t('buttons.report'), "d:report:{$id}"],
@@ -77,7 +94,7 @@ class DiscoveryHandler
 
         $sent = $ctx->sendPhoto(
             $this->card->mainPhoto($profile),
-            $this->card->caption($profile, $ctx->locale(), $next['distance_km'], $footer),
+            $this->card->caption($profile, $ctx->locale(), $distanceKm, $footer),
             Keyboard::inline($rows),
             ['protect_content' => true],
         );
@@ -85,6 +102,11 @@ class DiscoveryHandler
         $this->discovery->recordImpression($profile);
         $this->metrics->increment('discovery_views');
         $ctx->setState('discovery', 'card', ['candidate' => $id, 'message_id' => $sent['message_id'] ?? null]);
+
+        // Sponsored placement after every N viewed profiles (never for Premium).
+        if ($ad = app(\App\Monetization\AdService::class)->afterProfileView($user)) {
+            app(AdHandler::class)->render($ctx, $ad['campaign'], $ad['impression']);
+        }
     }
 
     public function callback(Context $ctx, array $args): void
@@ -99,9 +121,23 @@ class DiscoveryHandler
             return;
         }
         if (! $this->eligibility->isDiscoverable($user->load('profile'))) {
+            // Missing consent or contact: show the contact step instead of a "under review" alert.
+            if ($user->isActive() && app(ContactHandler::class)->gate($ctx)) {
+                $ctx->answer();
+                $ctx->removeButtons();
+                $ctx->clearState();
+
+                return;
+            }
             $ctx->answer($ctx->t('discovery.under_review'), true);
             $ctx->removeButtons();
             $ctx->clearState();
+
+            return;
+        }
+
+        if ($action === 'undo') {
+            $this->undo($ctx);
 
             return;
         }
@@ -131,11 +167,29 @@ class DiscoveryHandler
                     return; // The card stays so it can still be skipped.
                 }
 
-                $ctx->answer(match ($result->status) {
-                    LikeResult::CREATED => $ctx->t('likes.sent', ['remaining' => $result->remaining, 'limit' => $result->limit]),
-                    LikeResult::DUPLICATE => $ctx->t('likes.already'),
-                    default => $ctx->t('errors.profile_unavailable'),
-                });
+                if ($result->status === LikeResult::SAFETY_LIMIT) {
+                    $ctx->answer($ctx->t('likes.safety_limit'), true);
+
+                    return;
+                }
+
+                $ctx->answer($this->likeAnswer($ctx, $result));
+                $ctx->removeButtons();
+                if ($isCurrent) {
+                    $this->showNext($ctx);
+                }
+
+                return;
+
+            case 'super':
+                $result = $this->likes->superLike($user, $target);
+                if ($result->status === LikeResult::NO_SUPER_LIKES) {
+                    $ctx->answer($ctx->t('likes.no_super'), true);
+                    $ctx->send($ctx->t('likes.no_super_long'), Keyboard::inline([[[$ctx->t('buttons.premium'), 'pm:main']]]));
+
+                    return; // The card stays.
+                }
+                $ctx->answer($result->created() ? $ctx->t('likes.super_sent') : $this->likeAnswer($ctx, $result));
                 $ctx->removeButtons();
                 if ($isCurrent) {
                     $this->showNext($ctx);
@@ -144,7 +198,7 @@ class DiscoveryHandler
                 return;
 
             case 'skip':
-                $this->discovery->skip($user, $target);
+                $this->discovery->skip($user, $target, undoable: true);
                 $ctx->answer();
                 $ctx->removeButtons();
                 if ($isCurrent) {
@@ -175,5 +229,34 @@ class DiscoveryHandler
 
                 return;
         }
+    }
+
+    private function likeAnswer(Context $ctx, LikeResult $result): string
+    {
+        return match (true) {
+            $result->status === LikeResult::DUPLICATE => $ctx->t('likes.already'),
+            ! $result->created() => $ctx->t('errors.profile_unavailable'),
+            $result->unlimited => $ctx->t('likes.sent_unlimited'),
+            $result->source === 'extra' => $ctx->t('likes.sent_extra', ['balance' => app(\App\Monetization\Balances::class)->get($ctx->user->identity_hash, 'extra_likes')]),
+            default => $ctx->t('likes.sent', ['remaining' => $result->remaining, 'limit' => $result->limit]),
+        };
+    }
+
+    private function undo(Context $ctx): void
+    {
+        [$status, $target] = app(\App\Monetization\UndoService::class)->undo($ctx->user);
+        if ($status !== 'ok') {
+            $ctx->answer($ctx->t('undo.'.$status), true);
+            if ($status === 'not_allowed') {
+                $ctx->send($ctx->t('undo.premium_only'), Keyboard::inline([[[$ctx->t('buttons.premium'), 'pm:main']]]));
+            }
+
+            return;
+        }
+        $ctx->answer($ctx->t('undo.ok'));
+        $ctx->removeButtons();
+        $target->load(['profile.photos', 'profile.city', 'preferences']);
+        $distance = null; // the distance is recomputed on the next regular card; not shown for a restored one
+        $this->renderCard($ctx, $ctx->user->fresh(['profile', 'preferences']), $target->profile, $distance);
     }
 }

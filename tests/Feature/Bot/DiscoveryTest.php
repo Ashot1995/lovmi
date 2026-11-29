@@ -71,7 +71,8 @@ class DiscoveryTest extends TestCase
 
         $data = collect($call['reply_markup']['inline_keyboard'])->flatten(1)->pluck('callback_data')->all();
         $id = $anna->public_id;
-        $this->assertSame(["d:like:{$id}", "d:skip:{$id}", "d:photos:{$id}", "d:report:{$id}", 'menu:main'], $data);
+        // Super Like is offered (it explains how to get one when none is available); Undo appears only after a skip.
+        $this->assertSame(["d:like:{$id}", "d:skip:{$id}", "d:super:{$id}", "d:photos:{$id}", "d:report:{$id}", 'menu:main'], $data);
     }
 
     public function test_card_never_exposes_private_data(): void

@@ -14,6 +14,7 @@ class Like extends Model
     protected function casts(): array
     {
         return [
+            'is_super' => 'boolean',
             'created_at' => 'datetime',
             'dismissed_at' => 'datetime',
             'usage_date' => 'date',

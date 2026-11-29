@@ -21,6 +21,10 @@ class Eligibility
         $profile = $user->profile;
 
         return $user->isActive()
+            // Matches talk on Telegram: a member must have a reachable Telegram contact and must
+            // have agreed to show it to mutual matches before they can be discovered or matched.
+            && $user->contact_consent_at !== null
+            && $user->contact_method !== null
             && $profile !== null
             && $profile->is_complete
             && in_array($profile->moderation_status->value, $this->visibleModerationStatuses(), true)

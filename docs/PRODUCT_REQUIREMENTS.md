@@ -61,7 +61,7 @@ flow, referral rewards, complaint categories, current like cap, premium features
 1. **18+ only, hard gate.** Explicit age confirmation plus birth date validated server-side. A
    user who declares or enters an age under 18 is locked out and cannot simply retry. Birth date is
    not user-editable after publishing. Limitation: age is self-reported (see PRIVACY.md).
-2. **No username on match.** Matches talk through a bot-relayed chat. A Telegram @username is
+2. **(Superseded 2026-11-29: Lovmi no longer has an in-bot chat; mutual matches receive each other's Telegram contact, with consent — see ARCHITECTURE.md §6.)** Originally: matches talk through a bot-relayed chat. A Telegram @username is
    shared only when its owner explicitly confirms.
 3. **No verification badge without a real process.** There is none in this release, so no badge
    can appear.

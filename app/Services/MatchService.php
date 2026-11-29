@@ -2,8 +2,6 @@
 
 namespace App\Services;
 
-use App\Models\Conversation;
-use App\Models\ConversationMessage;
 use App\Models\DatingMatch;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Builder;
@@ -46,10 +44,6 @@ class MatchService
         $match = DatingMatch::query()->where('user_low_id', $low)->where('user_high_id', $high)->firstOrFail();
         $match->wasRecentlyCreated = $inserted === 1;
 
-        if ($inserted === 1) {
-            Conversation::query()->firstOrCreate(['match_id' => $match->id]);
-        }
-
         return $match;
     }
 
@@ -81,19 +75,24 @@ class MatchService
             }
 
             $match->update(['status' => 'ended', 'ended_by_id' => $by?->id, 'ended_reason' => $reason, 'ended_at' => now()]);
-
-            $conversation = Conversation::query()->where('match_id', $match->id)->first();
-            if ($conversation) {
-                // Conversation content is not kept once the match is over.
-                ConversationMessage::query()->where('conversation_id', $conversation->id)->delete();
-                $conversation->update(['status' => 'closed']);
-            }
-
-            DB::table('contact_shares')->where('match_id', $match->id)->delete();
-            // Anyone still "inside" this chat is taken out of it.
-            DB::table('conversation_states')->where('flow', 'chat')
-                ->whereIn('user_id', [$match->user_low_id, $match->user_high_id])
-                ->whereRaw("data->>'match' = ?", [$match->public_id])->delete();
         });
+    }
+
+    /**
+     * The other member of an active match, if the viewer may see them (and their Telegram contact)
+     * right now: both still members, no block either way, partner not restricted or deleted.
+     */
+    public function partnerFor(User $viewer, DatingMatch $match): ?User
+    {
+        if (! $viewer->isMember() || $match->status !== 'active' || ! $match->involves($viewer)) {
+            return null;
+        }
+        $partner = User::query()->with('profile')->find($match->otherUserId($viewer));
+        if ($partner === null || ! app(Eligibility::class)->isReachable($partner)
+            || app(BlockService::class)->existsBetween($viewer->id, $partner->id)) {
+            return null;
+        }
+
+        return $partner;
     }
 }

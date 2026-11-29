@@ -95,4 +95,46 @@ class DailyLikeAllowance
         $usage->used++;
         $usage->syncOriginalAttribute('used');
     }
+
+    /** Premium likes: counted separately (never in the free counter), up to an anti-spam ceiling. */
+    public function consumePremium(DailyLikeUsage $usage, int $cap): bool
+    {
+        $updated = DB::update('UPDATE daily_like_usage SET premium_used = premium_used + 1, updated_at = now() WHERE id = ? AND premium_used < ?', [$usage->id, $cap]);
+        if ($updated === 1) {
+            $usage->premium_used++;
+        }
+
+        return $updated === 1;
+    }
+
+    /** Records a like paid from the purchased balance (the balance itself is debited by Balances). */
+    public function countExtra(DailyLikeUsage $usage): void
+    {
+        DB::update('UPDATE daily_like_usage SET extra_used = extra_used + 1, updated_at = now() WHERE id = ?', [$usage->id]);
+        $usage->extra_used++;
+    }
+
+    /** Premium's included Super Likes for today. */
+    public function consumeSuper(DailyLikeUsage $usage, int $included): bool
+    {
+        $updated = DB::update('UPDATE daily_like_usage SET super_used = super_used + 1, updated_at = now() WHERE id = ? AND super_used < ?', [$usage->id, $included]);
+        if ($updated === 1) {
+            $usage->super_used++;
+        }
+
+        return $updated === 1;
+    }
+
+    /** Today's usage row (or null), without locking — for display. */
+    public function todayRow(User $user): ?DailyLikeUsage
+    {
+        return $user->identity_hash === null ? null : DailyLikeUsage::query()
+            ->where('identity_hash', $user->identity_hash)->where('usage_date', $this->today())->first();
+    }
+
+    /** Locks today's row, creating it if needed, for counters other than likes (undo, views). */
+    public function lockToday(User $user): DailyLikeUsage
+    {
+        return $this->lock((string) $user->identity_hash);
+    }
 }

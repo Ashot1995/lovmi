@@ -40,18 +40,6 @@ class ContentFilter
         return null;
     }
 
-    public function message(string $text): ?string
-    {
-        if ($text === '' || mb_strlen($text) > (int) config('lovmi.chat.message_max')) {
-            return 'message_length';
-        }
-        if ($this->containsContact($text)) {
-            return 'message_links';
-        }
-
-        return $this->looksLikeSpam($text) ? 'message_spam' : null;
-    }
-
     public function containsContact(string $text): bool
     {
         return (bool) (preg_match(self::URL, $text) || preg_match(self::HANDLE, $text) || preg_match(self::PHONE, $text));

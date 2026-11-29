@@ -28,11 +28,6 @@ class DatingMatch extends Model
         return $this->belongsTo(User::class, 'user_high_id');
     }
 
-    public function conversation(): \Illuminate\Database\Eloquent\Relations\HasOne
-    {
-        return $this->hasOne(Conversation::class, 'match_id');
-    }
-
     public function isActive(): bool
     {
         return $this->status === 'active';

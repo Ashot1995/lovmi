@@ -51,7 +51,8 @@ class UserFactory extends Factory
      */
     public function member(array $profile = [], array $prefs = [], int $photos = 1): static
     {
-        return $this->state(['status' => UserStatus::Active, 'registered_at' => now()])
+        return $this->state(['status' => UserStatus::Active, 'registered_at' => now(),
+            'contact_consent_at' => now(), 'contact_method' => 'username', 'contact_checked_at' => now()])
             ->afterCreating(function (User $user) use ($profile, $prefs, $photos) {
                 $city = City::query()->where('name_en', 'Yerevan')->first();
 

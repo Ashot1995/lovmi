@@ -23,10 +23,10 @@ use Illuminate\Support\Facades\DB;
  */
 class RegistrationFlow
 {
-    public const STEPS = ['language', 'consent', 'name', 'birth_date', 'gender', 'interest', 'location', 'photos', 'bio', 'preview'];
+    public const STEPS = ['language', 'consent', 'name', 'birth_date', 'gender', 'interest', 'location', 'photos', 'bio', 'intention', 'contact', 'preview'];
 
     /** Steps a member may reopen from the preview. */
-    private const EDITABLE = ['name', 'birth_date', 'gender', 'interest', 'location', 'photos', 'bio'];
+    private const EDITABLE = ['name', 'birth_date', 'gender', 'interest', 'location', 'photos', 'bio', 'intention'];
 
     public function __construct(
         private readonly ProfileService $profiles,
@@ -184,6 +184,30 @@ class RegistrationFlow
 
                 return;
 
+            case 'tgcheck':
+                if ($step === 'contact') {
+                    app(ContactHandler::class)->recheck($ctx, 'reg');
+                }
+
+                return;
+
+            case 'tgok':
+                if ($step === 'contact' && app(ContactHandler::class)->accept($ctx, 'reg')) {
+                    $this->advance($ctx);
+                }
+
+                return;
+
+            case 'in':
+                // Optional: what the member is looking for (skippable, editable later in the profile).
+                if ($step === 'intention') {
+                    $this->profiles->setDetails($this->profile($ctx), ['intention' => $arg === 'skip' ? null : $arg]);
+                    $ctx->removeButtons();
+                    $this->advance($ctx);
+                }
+
+                return;
+
             case 'bs':
                 if ($step === 'bio') {
                     $this->profiles->setBio($this->profile($ctx), null);
@@ -295,6 +319,19 @@ class RegistrationFlow
 
             case 'location':
                 $this->locationMessage($ctx, $state->data);
+
+                return;
+
+            case 'height':
+                $height = $text !== null && preg_match('/^\s*(\d{3})\s*(cm|см|սմ)?\s*$/iu', $text, $m) ? (int) $m[1] : null;
+                if ($height === null || $height < \App\Support\ProfileAttributes::HEIGHT_MIN || $height > \App\Support\ProfileAttributes::HEIGHT_MAX) {
+                    $ctx->send($ctx->t('details.height_invalid', ['min' => \App\Support\ProfileAttributes::HEIGHT_MIN, 'max' => \App\Support\ProfileAttributes::HEIGHT_MAX]));
+
+                    return;
+                }
+                $this->profiles->setDetails($this->profile($ctx), ['height_cm' => $height]);
+                $ctx->clearState();
+                app(ProfileHandler::class)->details($ctx, 'det');
 
                 return;
 
@@ -410,6 +447,18 @@ class RegistrationFlow
                     [[$ctx->t('buttons.skip_step'), 'reg:bs']],
                     $back,
                 ]));
+                break;
+
+            case 'contact':
+                app(ContactHandler::class)->prompt($ctx, 'reg', $progress !== '' ? trim($progress) : null);
+                break;
+
+            case 'intention':
+                $rows = collect(\App\Support\ProfileAttributes::INTENTIONS)->map(fn ($code) => [$ctx->t('attr.intention.'.$code), 'reg:in:'.$code])
+                    ->chunk(2)->map->values()->map->all()->values()->all();
+                $rows[] = [[$ctx->t('buttons.skip_step'), 'reg:in:skip']];
+                $rows[] = $back;
+                $ctx->send($p($progress.$ctx->t('registration.intention')), Keyboard::inline($rows));
                 break;
 
             case 'preview':
@@ -572,7 +621,7 @@ class RegistrationFlow
 
         if ($missing !== []) {
             // Something mandatory is still missing: go to the first such step instead.
-            $step = ['name' => 'name', 'birth_date' => 'birth_date', 'gender' => 'gender', 'interest' => 'interest', 'location' => 'location', 'photos' => 'photos'][$missing[0]];
+            $step = ['name' => 'name', 'birth_date' => 'birth_date', 'gender' => 'gender', 'interest' => 'interest', 'location' => 'location', 'photos' => 'photos', 'contact' => 'contact'][$missing[0]];
             $ctx->setState('registration', $step, ['return' => true]);
             $this->prompt($ctx, $ctx->t('registration.missing', ['field' => $ctx->t('fields.'.$step)]));
 

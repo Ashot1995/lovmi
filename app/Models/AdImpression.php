@@ -3,8 +3,9 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
-class ContactShare extends Model
+class AdImpression extends Model
 {
     public $timestamps = false;
 
@@ -12,8 +13,6 @@ class ContactShare extends Model
 
     protected function casts(): array
     {
-        return [
-            'shared_at' => 'datetime',
-        ];
+        return ['day' => 'date', 'clicked_at' => 'datetime', 'created_at' => 'datetime'];
     }
 }

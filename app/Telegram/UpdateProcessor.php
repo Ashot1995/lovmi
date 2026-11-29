@@ -22,7 +22,7 @@ use Throwable;
  */
 class UpdateProcessor
 {
-    public const TYPES = ['message', 'edited_message', 'callback_query', 'my_chat_member'];
+    public const TYPES = ['message', 'edited_message', 'callback_query', 'my_chat_member', 'pre_checkout_query', 'subscription'];
 
     public function __construct(
         private readonly TelegramClient $telegram,
@@ -65,6 +65,14 @@ class UpdateProcessor
         }
 
         $this->metrics->increment('updates_received');
+
+        // Telegram cancels a checkout that is not answered within 10 seconds, so a pre-checkout
+        // query is never queued: it is answered inside the webhook request itself.
+        if ($async && $type === 'pre_checkout_query') {
+            DB::table('telegram_updates')->where('update_id', $update['update_id'])->update(['status' => 'processing', 'payload' => null]);
+
+            return $this->run($update);
+        }
 
         if ($async) {
             try {
@@ -142,6 +150,33 @@ class UpdateProcessor
     {
         if (isset($update['my_chat_member'])) {
             return $this->handleMembership($update['my_chat_member']);
+        }
+        // Payments are handled before routing and outside the per-member flow lock: a pre-checkout
+        // query must be answered within 10 seconds, and payment events must never be swallowed by
+        // a conversation flow or a rate limit.
+        if (is_array($update['pre_checkout_query'] ?? null)) {
+            $query = $update['pre_checkout_query'];
+            if (! is_string($query['id'] ?? null) || ! is_int($query['from']['id'] ?? null)) {
+                return 'ignored';
+            }
+            app(\App\Monetization\PaymentProcessor::class)->preCheckout($query);
+
+            return 'processed';
+        }
+        if (is_array($update['subscription'] ?? null)) {
+            app(\App\Monetization\PaymentProcessor::class)->subscriptionUpdated($update['subscription']);
+
+            return 'processed';
+        }
+        $paymentMessage = $update['message'] ?? null;
+        if (is_array($paymentMessage) && is_int($paymentMessage['from']['id'] ?? null)
+            && (is_array($paymentMessage['successful_payment'] ?? null) || is_array($paymentMessage['refunded_payment'] ?? null))) {
+            $processor = app(\App\Monetization\PaymentProcessor::class);
+            is_array($paymentMessage['successful_payment'] ?? null)
+                ? $processor->receivePayment($paymentMessage['successful_payment'], $paymentMessage['from']['id'])
+                : $processor->receiveRefund($paymentMessage['refunded_payment'], $paymentMessage['from']['id']);
+
+            return 'processed';
         }
 
         $message = is_array($update['message'] ?? null) ? $update['message'] : null;

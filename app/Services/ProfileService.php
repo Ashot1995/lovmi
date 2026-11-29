@@ -110,6 +110,32 @@ class ProfileService
         $this->editLocked($profile, fn (Profile $locked) => ['bio' => $bio === '' ? null : $bio]);
     }
 
+    /**
+     * Optional attributes (intention, height, languages, interests). Validated against fixed
+     * catalogues; they are not public free text, so they do not send the profile back to review.
+     */
+    public function setDetails(Profile $profile, array $changes): void
+    {
+        $clean = [];
+        if (array_key_exists('intention', $changes)) {
+            $clean['intention'] = in_array($changes['intention'], \App\Support\ProfileAttributes::INTENTIONS, true) ? $changes['intention'] : null;
+        }
+        if (array_key_exists('height_cm', $changes)) {
+            $h = $changes['height_cm'];
+            $clean['height_cm'] = is_int($h) && $h >= \App\Support\ProfileAttributes::HEIGHT_MIN && $h <= \App\Support\ProfileAttributes::HEIGHT_MAX ? $h : null;
+        }
+        if (array_key_exists('languages', $changes)) {
+            $clean['languages'] = \App\Support\ProfileAttributes::clean((array) $changes['languages'], \App\Support\ProfileAttributes::LANGUAGES);
+        }
+        if (array_key_exists('interests', $changes)) {
+            $clean['interests'] = \App\Support\ProfileAttributes::clean((array) $changes['interests'], \App\Support\ProfileAttributes::INTERESTS, \App\Support\ProfileAttributes::MAX_INTERESTS);
+        }
+        if ($clean !== []) {
+            DB::transaction(fn () => Profile::query()->lockForUpdate()->findOrFail($profile->id)->update($clean));
+            $profile->refresh();
+        }
+    }
+
     /** Re-reads the profile under lock, so a moderation decision taken meanwhile is not overwritten. */
     private function editLocked(Profile $profile, callable $changes): void
     {
@@ -309,6 +335,10 @@ class ProfileService
         }
         if (($profile?->photos()->count() ?? 0) < 1) {
             $missing[] = 'photos';
+        }
+        // Matches meet on Telegram: a reachable contact and consent to share it are required.
+        if ($user->contact_consent_at === null || $user->contact_method === null) {
+            $missing[] = 'contact';
         }
 
         return $missing;
