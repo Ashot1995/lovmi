@@ -94,8 +94,7 @@ class MonetizationPaymentsTest extends MonetizationTestCase
         $boost = $this->payment($member, 'boost_30m');
         $likes = $this->payment($member, 'extra_likes_20');
 
-        $component = Livewire::test(ListPayments::class)->callAction('exportCsv')->assertFileDownloaded();
-        $csv = base64_decode($component->effects['download']['content']);
+        $csv = $this->exportCsv(Livewire::test(ListPayments::class)->callAction('exportCsv'));
         $lines = array_values(array_filter(explode("\n", trim($csv))));
         $this->assertCount(3, $lines);
         $this->assertStringStartsWith('payment,paid_at_utc,member,product', $lines[0]);
@@ -108,10 +107,34 @@ class MonetizationPaymentsTest extends MonetizationTestCase
         $this->assertStringNotContainsString('telegram_user_id', $csv);
         $this->assertAudited('payments.export', $admin->id);
 
-        $filtered = Livewire::test(ListPayments::class)->filterTable('kind', 'boost')->callAction('exportCsv');
-        $csv = base64_decode($filtered->effects['download']['content']);
+        $csv = $this->exportCsv(Livewire::test(ListPayments::class)->filterTable('kind', 'boost')->callAction('exportCsv'));
         $this->assertStringContainsString($boost->public_id, $csv);
         $this->assertStringNotContainsString($likes->public_id, $csv);
+    }
+
+    /** The export redirects to a signed download URL; fetching it returns the CSV once. */
+    private function exportCsv($component): string
+    {
+        $url = $component->effects['redirect'] ?? null;
+        $this->assertNotNull($url, 'the export did not redirect to a download');
+        $response = $this->get($url)->assertOk();
+        $csv = file_get_contents($response->baseResponse->getFile()->getPathname());
+
+        return $csv;
+    }
+
+    public function test_export_download_needs_a_valid_signature_and_the_same_admin(): void
+    {
+        $this->fakeTelegram();
+        $this->signIn('super_admin');
+        $this->payment($this->member(), 'boost_30m');
+        $url = Livewire::test(ListPayments::class)->callAction('exportCsv')->effects['redirect'];
+
+        $this->get($url.'x')->assertForbidden();
+        $this->signIn('super_admin');
+        $this->get($url)->assertNotFound(); // another administrator's file
+        $this->signIn('analyst');
+        $this->get($url)->assertForbidden();
     }
 
     public function test_list_never_shows_identity_hash_or_telegram_user_id(): void

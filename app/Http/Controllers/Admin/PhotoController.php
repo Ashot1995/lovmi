@@ -7,6 +7,7 @@ use App\Models\ProfilePhoto;
 use App\Services\AuditLogger;
 use App\Telegram\TelegramClient;
 use Illuminate\Http\Response;
+use Illuminate\Support\Facades\Cache;
 use Throwable;
 
 /**
@@ -28,8 +29,12 @@ class PhotoController
 
         abort_if($bytes === null || $bytes === '', 404);
 
-        // Viewing a member's photo is access to personal data and is recorded like a profile view.
-        app(AuditLogger::class)->log('photo.view', $photo, ['profile_id' => $photo->profile_id]);
+        // Viewing a member's photos is access to personal data and is recorded like a profile view: once
+        // per administrator and profile every 10 minutes (a review page shows many photos at once).
+        $admin = Access::admin();
+        if (Cache::add('lovmi:audit:photo:'.($admin?->id).':'.$photo->profile_id, 1, now()->addMinutes(10))) {
+            app(AuditLogger::class)->log('photo.view', $photo, ['profile_id' => $photo->profile_id]);
+        }
 
         return response($bytes, 200, [
             'Content-Type' => 'image/jpeg',

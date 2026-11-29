@@ -5,7 +5,11 @@ namespace App\Services;
 use App\Enums\UserStatus;
 use App\Models\AccountDeletionRequest;
 use App\Models\DatingMatch;
+use App\Models\Payment;
+use App\Models\Subscription;
 use App\Models\User;
+use App\Monetization\SubscriptionService;
+use App\Telegram\TelegramClient;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -154,7 +158,7 @@ class AccountDeletionService
     {
         // Only subscriptions Telegram may still renew; least recently attempted first, so rows that keep
         // failing never crowd out the others.
-        $hashes = \App\Models\Subscription::query()->where('source', 'stars')->where('auto_renew', true)
+        $hashes = Subscription::query()->where('source', 'stars')->where('auto_renew', true)
             ->whereIn('status', ['active', 'cancelled'])
             ->where('current_period_end', '>', now()->subHours((int) config('lovmi.monetization.renewal_grace_hours', 12)))
             ->orderBy('updated_at')
@@ -169,15 +173,15 @@ class AccountDeletionService
 
     private function stopRenewalsFor(string $identityHash): void
     {
-        $subscriptions = \App\Models\Subscription::query()->where('identity_hash', $identityHash)
+        $subscriptions = Subscription::query()->where('identity_hash', $identityHash)
             ->where('source', 'stars')->where('auto_renew', true)->get();
         foreach ($subscriptions as $subscription) {
-            $telegramUserId = \App\Models\Payment::query()->where('telegram_payment_charge_id', $subscription->telegram_payment_charge_id)->value('telegram_user_id');
+            $telegramUserId = Payment::query()->where('telegram_payment_charge_id', $subscription->telegram_payment_charge_id)->value('telegram_user_id');
             try {
                 if ($telegramUserId) {
-                    app(\App\Telegram\TelegramClient::class)->editUserStarSubscription((int) $telegramUserId, $subscription->telegram_payment_charge_id, true);
+                    app(TelegramClient::class)->editUserStarSubscription((int) $telegramUserId, $subscription->telegram_payment_charge_id, true);
                 }
-                app(\App\Monetization\SubscriptionService::class)->markRenewal($subscription, false, 'account_deleted');
+                app(SubscriptionService::class)->markRenewal($subscription, false, 'account_deleted');
             } catch (\Throwable $e) {
                 $subscription->touch();
                 report($e);

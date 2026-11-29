@@ -1,3 +1,7 @@
+> **Superseded in part (2026-11-29):** Lovmi has no internal chat. Mutual matches see each other's
+> Telegram contact and talk directly on Telegram. Every chat, message-relay and contact-sharing
+> requirement below is obsolete; see ARCHITECTURE.md §6 and PRIVACY.md.
+
 # Lovmi — Product Requirements
 
 Status: written before implementation (2026-11-28). Implementation progress is tracked in

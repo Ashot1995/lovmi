@@ -3,6 +3,8 @@
 namespace Tests\Feature\Bot;
 
 use App\Enums\ModerationStatus;
+use App\Enums\NotificationType;
+use App\Enums\ReportCategory;
 use App\Enums\UserStatus;
 use App\Models\AdminUser;
 use App\Models\Appeal;
@@ -16,10 +18,14 @@ use App\Models\ProfilePhoto;
 use App\Models\Report;
 use App\Models\User;
 use App\Services\AccountDeletionService;
+use App\Services\BlockService;
 use App\Services\DataExportService;
 use App\Services\DiscoveryService;
 use App\Services\LikeService;
+use App\Services\MatchService;
 use App\Services\ModerationService;
+use App\Services\NotificationService;
+use App\Services\ReportService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -97,19 +103,19 @@ class SafetyAndPrivacyTest extends TestCase
     public function test_underage_and_threat_reports_are_prioritised(): void
     {
         $others = User::factory()->count(3)->member()->create();
-        $service = app(\App\Services\ReportService::class);
-        $service->create($this->ara, $others[0], \App\Enums\ReportCategory::Spam, null);
-        $service->create($this->ara, $others[1], \App\Enums\ReportCategory::Underage, null);
-        $service->create($this->ara, $others[2], \App\Enums\ReportCategory::Threat, null);
+        $service = app(ReportService::class);
+        $service->create($this->ara, $others[0], ReportCategory::Spam, null);
+        $service->create($this->ara, $others[1], ReportCategory::Underage, null);
+        $service->create($this->ara, $others[2], ReportCategory::Threat, null);
 
         $this->assertSame(['underage', 'threat', 'spam'], Report::query()->orderByDesc('priority')->get()->map(fn ($r) => $r->category->value)->all());
     }
 
     public function test_repeated_reports_about_one_person_do_not_flood_the_queue(): void
     {
-        $service = app(\App\Services\ReportService::class);
-        $service->create($this->ara, $this->anna, \App\Enums\ReportCategory::Spam, null);
-        $service->create($this->ara, $this->anna, \App\Enums\ReportCategory::Underage, 'looks 15');
+        $service = app(ReportService::class);
+        $service->create($this->ara, $this->anna, ReportCategory::Spam, null);
+        $service->create($this->ara, $this->anna, ReportCategory::Underage, 'looks 15');
 
         $this->assertSame(1, Report::query()->count());
         $this->assertSame(100, Report::query()->first()->priority);
@@ -119,19 +125,19 @@ class SafetyAndPrivacyTest extends TestCase
     public function test_report_rate_limit(): void
     {
         config(['lovmi.rate_limits.reports' => ['max' => 2, 'per_seconds' => 3600]]);
-        $service = app(\App\Services\ReportService::class);
+        $service = app(ReportService::class);
         $targets = User::factory()->count(3)->member()->create();
 
-        $this->assertNotNull($service->create($this->ara, $targets[0], \App\Enums\ReportCategory::Spam, null));
-        $this->assertNotNull($service->create($this->ara, $targets[1], \App\Enums\ReportCategory::Spam, null));
-        $this->assertNull($service->create($this->ara, $targets[2], \App\Enums\ReportCategory::Spam, null));
+        $this->assertNotNull($service->create($this->ara, $targets[0], ReportCategory::Spam, null));
+        $this->assertNotNull($service->create($this->ara, $targets[1], ReportCategory::Spam, null));
+        $this->assertNull($service->create($this->ara, $targets[2], ReportCategory::Spam, null));
     }
 
     public function test_many_independent_reports_hold_the_profile_for_review(): void
     {
         config(['lovmi.moderation.auto_hide_reports' => 3]);
         foreach (User::factory()->count(3)->member(['gender' => 'man'])->create() as $reporter) {
-            app(\App\Services\ReportService::class)->create($reporter, $this->anna, \App\Enums\ReportCategory::Fake, null);
+            app(ReportService::class)->create($reporter, $this->anna, ReportCategory::Fake, null);
         }
 
         $this->assertSame(ModerationStatus::Held, $this->anna->profile->fresh()->moderation_status);
@@ -167,7 +173,7 @@ class SafetyAndPrivacyTest extends TestCase
     public function test_no_interaction_notifications_across_a_block(): void
     {
         Block::query()->create(['blocker_id' => $this->anna->id, 'blocked_id' => $this->ara->id, 'created_at' => now()]);
-        app(\App\Services\NotificationService::class)->notify($this->anna, \App\Enums\NotificationType::LikeReceived, 'manual-test', ['from' => $this->ara->id]);
+        app(NotificationService::class)->notify($this->anna, NotificationType::LikeReceived, 'manual-test', ['from' => $this->ara->id]);
 
         $this->assertSame('skipped', Notification::query()->first()->status);
         $this->assertSame('blocked', Notification::query()->first()->error);
@@ -176,7 +182,7 @@ class SafetyAndPrivacyTest extends TestCase
 
     public function test_blocked_accounts_can_be_listed_and_unblocked(): void
     {
-        app(\App\Services\BlockService::class)->block($this->ara, $this->anna);
+        app(BlockService::class)->block($this->ara, $this->anna);
         $this->tap($this->ara, 's:blocked');
         $this->assertSame('s:ub:'.$this->anna->public_id, collect($this->telegramCalls('sendMessage'))->last()[1]['reply_markup']['inline_keyboard'][0][0]['callback_data']);
 
@@ -283,9 +289,9 @@ class SafetyAndPrivacyTest extends TestCase
 
         $this->assertSame(UserStatus::Hidden, $this->anna->fresh()->status);
         $this->assertNotContains($this->anna->id, $this->reachableFor($karen));
-        $this->assertSame(1, app(\App\Services\MatchService::class)->activeFor($this->ara)->count());
+        $this->assertSame(1, app(MatchService::class)->activeFor($this->ara)->count());
         // The match (and the Telegram contact behind it) stays available to both.
-        $this->assertNotNull(app(\App\Services\MatchService::class)->partnerFor($this->ara, DatingMatch::query()->first()));
+        $this->assertNotNull(app(MatchService::class)->partnerFor($this->ara, DatingMatch::query()->first()));
     }
 
     public function test_account_deletion_removes_personal_data_immediately(): void
@@ -319,15 +325,15 @@ class SafetyAndPrivacyTest extends TestCase
 
         // Gone from discovery and from the other person's matches; no further notifications.
         $this->assertNull(app(DiscoveryService::class)->next($this->ara->fresh(['profile', 'preferences'])));
-        $this->assertSame(0, app(\App\Services\MatchService::class)->activeFor($this->ara)->count());
+        $this->assertSame(0, app(MatchService::class)->activeFor($this->ara)->count());
         $before = count($this->sentTexts($telegramId));
-        app(\App\Services\NotificationService::class)->moderation($deleted, 'warning', 'after-delete', ['reason' => 'x']);
+        app(NotificationService::class)->moderation($deleted, 'warning', 'after-delete', ['reason' => 'x']);
         $this->assertCount($before, $this->sentTexts($telegramId));
     }
 
     public function test_reports_about_a_deleted_account_are_kept_then_purged_after_retention(): void
     {
-        $report = app(\App\Services\ReportService::class)->create($this->ara, $this->anna, \App\Enums\ReportCategory::Scam, 'evidence');
+        $report = app(ReportService::class)->create($this->ara, $this->anna, ReportCategory::Scam, 'evidence');
         $service = app(AccountDeletionService::class);
         $service->delete($this->anna);
 

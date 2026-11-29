@@ -3,6 +3,7 @@
 namespace App\Monetization;
 
 use App\Models\Like;
+use App\Models\Report;
 use App\Models\User;
 use App\Services\BlockService;
 use App\Services\DailyLikeAllowance;
@@ -63,7 +64,7 @@ class UndoService
                 || $this->matches->between($viewer->id, $target->id) !== null
                 || Like::query()->where('liker_id', $viewer->id)->where('liked_id', $target->id)->exists()
                 // A profile the member reported is never offered to them again.
-                || \App\Models\Report::query()->where('reporter_id', $viewer->id)->where('reported_user_id', $target->id)->exists()) {
+                || Report::query()->where('reporter_id', $viewer->id)->where('reported_user_id', $target->id)->exists()) {
                 // Not counted against the daily limit when there was nothing to bring back.
                 DB::update('UPDATE daily_like_usage SET undo_used = undo_used - 1 WHERE id = ? AND undo_used > 0', [$usage->id]);
 

@@ -9,6 +9,7 @@ use App\Models\Like;
 use App\Models\Notification;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 
 /**
  * Creates notification rows and queues their delivery. The unique dedupe key makes every logical
@@ -41,7 +42,7 @@ class NotificationService
                 SendNotification::dispatch($id);
             } catch (\Throwable $e) {
                 // The row stays pending; lovmi:maintain notifications re-queues it.
-                \Illuminate\Support\Facades\Log::warning('notification.dispatch_failed', ['notification_id' => $id, 'exception' => $e::class]);
+                Log::warning('notification.dispatch_failed', ['notification_id' => $id, 'exception' => $e::class]);
             }
         });
 

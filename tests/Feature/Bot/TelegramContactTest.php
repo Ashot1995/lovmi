@@ -4,7 +4,9 @@ namespace Tests\Feature\Bot;
 
 use App\Models\DatingMatch;
 use App\Models\User;
+use App\Monetization\Membership;
 use App\Services\BlockService;
+use App\Services\ChatService;
 use App\Services\DiscoveryService;
 use App\Services\Eligibility;
 use App\Services\LikeService;
@@ -84,7 +86,7 @@ class TelegramContactTest extends TestCase
         $match = $this->match();
         $this->assertFalse(Schema::hasTable('conversation_messages'));
         $this->assertFalse(Schema::hasTable('conversations'));
-        $this->assertFalse(class_exists(\App\Services\ChatService::class));
+        $this->assertFalse(class_exists(ChatService::class));
 
         $this->tap($this->ara, 'm:view:'.$match->public_id);
         $data = collect(collect($this->telegramCalls('sendPhoto'))->last()[1]['reply_markup']['inline_keyboard'])->flatten(1);
@@ -213,7 +215,7 @@ class TelegramContactTest extends TestCase
     public function test_direct_contact_is_free_for_free_and_premium_members(): void
     {
         // Payments are off and nobody is Premium: the contact is still delivered.
-        $this->assertFalse(app(\App\Monetization\Membership::class)->isPremium($this->ara));
+        $this->assertFalse(app(Membership::class)->isPremium($this->ara));
         $this->match();
         $this->assertSame('https://t.me/anna_real', $this->matchNotification($this->ara)['reply_markup']['inline_keyboard'][0][0]['url']);
     }

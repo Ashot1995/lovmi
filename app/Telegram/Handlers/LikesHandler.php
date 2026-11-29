@@ -4,9 +4,13 @@ namespace App\Telegram\Handlers;
 
 use App\Enums\UserStatus;
 use App\Models\User;
+use App\Monetization\Balances;
+use App\Monetization\Features;
+use App\Monetization\Membership;
 use App\Services\BlockService;
 use App\Services\DailyLikeAllowance;
 use App\Services\DiscoveryService;
+use App\Services\Eligibility;
 use App\Services\LikeResult;
 use App\Services\LikeService;
 use App\Telegram\Context;
@@ -27,7 +31,7 @@ class LikesHandler
     /** Who may open the list: everyone, Premium only, or nobody (Features "who_liked_me"). */
     private function access(Context $ctx): string
     {
-        $features = app(\App\Monetization\Features::class);
+        $features = app(Features::class);
         $mode = $features->mode('who_liked_me');
 
         return match (true) {
@@ -58,7 +62,8 @@ class LikesHandler
 
             return;
         }
-        if ($user->status === UserStatus::Active && ! app(\App\Services\Eligibility::class)->isDiscoverable($user)) {
+        // Also for hidden members: hiding the profile must not open the list while it is under review.
+        if (! $this->mayBrowse($user)) {
             $ctx->clearState();
             if (app(ContactHandler::class)->gate($ctx)) {
                 return;
@@ -82,7 +87,7 @@ class LikesHandler
         $id = $like->liker->public_id;
         $limit = $this->allowance->limit();
         $footer = ($like->is_super ? $ctx->t('received.super_badge')."\n" : '').$ctx->t('received.footer', ['count' => $count])."\n"
-            .(app(\App\Monetization\Membership::class)->isPremium($user)
+            .(app(Membership::class)->isPremium($user)
                 ? $ctx->t('likes.unlimited')
                 : $ctx->t('likes.remaining', ['remaining' => $this->allowance->remaining($user), 'limit' => $limit]));
 
@@ -105,6 +110,14 @@ class LikesHandler
         $publicId = $args[1] ?? '';
         $user = $ctx->user;
 
+        // Members whose own profile is not visible (under review, rejected, no contact) may still block
+        // or report from an old card, but not browse likers' cards or photos.
+        if (! in_array($action, ['block', 'report'], true) && ! $this->mayBrowse($user)) {
+            $ctx->answer($ctx->t('discovery.under_review'), true);
+            $ctx->removeButtons();
+
+            return;
+        }
         // The list is the only way to reach these profiles: the same access rule applies to every button.
         if ($this->access($ctx) !== 'full') {
             $ctx->answer($ctx->t('received.premium_only'), true);
@@ -142,7 +155,7 @@ class LikesHandler
 
                     return;
                 }
-                if ($result->status === \App\Services\LikeResult::SAFETY_LIMIT) {
+                if ($result->status === LikeResult::SAFETY_LIMIT) {
                     $ctx->answer($ctx->t('likes.safety_limit'), true);
 
                     return;
@@ -150,7 +163,7 @@ class LikesHandler
                 $ctx->answer(match (true) {
                     ! $result->created() => $ctx->t('errors.profile_unavailable'),
                     $result->unlimited => $ctx->t('likes.sent_unlimited'),
-                    $result->source === 'extra' => $ctx->t('likes.sent_extra', ['balance' => app(\App\Monetization\Balances::class)->get($user->identity_hash, 'extra_likes')]),
+                    $result->source === 'extra' => $ctx->t('likes.sent_extra', ['balance' => app(Balances::class)->get($user->identity_hash, 'extra_likes')]),
                     default => $ctx->t('likes.sent', ['remaining' => $result->remaining, 'limit' => $result->limit]),
                 });
                 break;
@@ -187,5 +200,18 @@ class LikesHandler
         if ($isCurrent) {
             $this->start($ctx);
         }
+    }
+
+    /** Who may browse received likes: a member whose profile would be shown (hidden members: as if visible). */
+    private function mayBrowse(\App\Models\User $user): bool
+    {
+        if ($user->status !== UserStatus::Active && $user->status !== UserStatus::Hidden) {
+            return false;
+        }
+        $user->loadMissing('profile');
+        $profile = $user->profile;
+
+        return $profile !== null && $profile->is_complete && $user->contact_consent_at !== null && $user->contact_method !== null
+            && in_array($profile->moderation_status?->value, app(Eligibility::class)->visibleModerationStatuses(), true);
     }
 }

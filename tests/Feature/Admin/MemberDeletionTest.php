@@ -6,6 +6,7 @@ use App\Enums\UserStatus;
 use App\Filament\Resources\Members\Pages\ViewMember;
 use App\Models\AccountDeletionRequest;
 use App\Models\AuditLog;
+use App\Models\Payment;
 use App\Models\Subscription;
 use App\Models\User;
 use App\Services\LikeService;
@@ -63,7 +64,7 @@ class MemberDeletionTest extends AdminTestCase
     {
         $this->signIn('super_admin');
         $member = $this->member();
-        \App\Models\Payment::query()->create([
+        Payment::query()->create([
             'public_id' => 'paydeltest00001', 'user_id' => $member->id, 'identity_hash' => $member->identity_hash, 'telegram_user_id' => $member->telegram_id,
             'kind' => 'subscription', 'quantity' => 1, 'currency' => 'XTR', 'stars' => 100, 'telegram_payment_charge_id' => 'charge-del-1',
             'status' => 'paid', 'paid_at' => now(), 'is_recurring' => true, 'is_first_recurring' => true,

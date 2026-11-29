@@ -3,7 +3,6 @@
 namespace Tests\Feature\Bot;
 
 use App\Models\AccountDeletionRequest;
-use App\Models\Boost;
 use App\Models\DatingMatch;
 use App\Models\Payment;
 use App\Models\PaymentEvent;
@@ -12,11 +11,11 @@ use App\Models\User;
 use App\Monetization\Balances;
 use App\Monetization\BoostService;
 use App\Monetization\InvoicePayload;
-use App\Monetization\Membership;
 use App\Monetization\OrderService;
 use App\Services\AccountDeletionService;
 use App\Services\DataExportService;
 use App\Services\LikeService;
+use App\Services\TelegramContact;
 use Illuminate\Support\Facades\Http;
 
 /** Regression tests for the bot, contact and payment findings of review pass 1. */
@@ -74,7 +73,7 @@ class ReviewPass1Test extends MonetizationTestCase
         $anna->update(['contact_checked_at' => null]);
         $this->fakeBotApi(['telegram.test/*/getChat' => Http::response(['ok' => true, 'result' => ['id' => 1, 'type' => 'private']])]);
 
-        $this->assertSame('link', app(\App\Services\TelegramContact::class)->check($anna->fresh()));
+        $this->assertSame('link', app(TelegramContact::class)->check($anna->fresh()));
     }
 
     public function test_link_refused_for_privacy_reasons_still_shows_the_match(): void

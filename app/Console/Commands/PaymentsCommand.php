@@ -4,6 +4,7 @@ namespace App\Console\Commands;
 
 use App\Models\Product;
 use App\Monetization\Features;
+use App\Monetization\FinancialAudit;
 use App\Services\AuditLogger;
 use App\Telegram\TelegramClient;
 use Illuminate\Console\Command;
@@ -116,7 +117,7 @@ class PaymentsCommand extends Command
         DB::transaction(function () use ($features) {
             $product = Product::query()->where('code', 'premium_monthly')->firstOrFail();
             $product->update(['is_active' => true]);
-            app(\App\Monetization\FinancialAudit::class)->log('product.activate', $product, ['code' => 'premium_monthly', 'via' => 'console']);
+            app(FinancialAudit::class)->log('product.activate', $product, ['code' => 'premium_monthly', 'via' => 'console']);
             // Features::set writes both audit trails and clears the cache.
             $features->set('premium', 'enabled', null);
             $features->set('payments', 'enabled', null);

@@ -7,11 +7,16 @@ use App\Models\DatingMatch;
 final class LikeResult
 {
     public const CREATED = 'created';
+
     public const DUPLICATE = 'duplicate';
+
     public const LIMIT_REACHED = 'limit_reached';
+
     public const UNAVAILABLE = 'unavailable';
+
     /** Premium's anti-spam ceiling on "unlimited" likes was reached for today. */
     public const SAFETY_LIMIT = 'safety_limit';
+
     /** No Super Like available (none included today and no purchased balance). */
     public const NO_SUPER_LIKES = 'no_super_likes';
 

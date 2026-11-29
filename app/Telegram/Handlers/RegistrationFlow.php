@@ -11,6 +11,7 @@ use App\Services\GeoService;
 use App\Services\ProfileService;
 use App\Services\ReferralService;
 use App\Support\Html;
+use App\Support\ProfileAttributes;
 use App\Telegram\Context;
 use App\Telegram\Keyboard;
 use App\Telegram\ProfileCard;
@@ -324,8 +325,8 @@ class RegistrationFlow
 
             case 'height':
                 $height = $text !== null && preg_match('/^\s*(\d{3})\s*(cm|см|սմ)?\s*$/iu', $text, $m) ? (int) $m[1] : null;
-                if ($height === null || $height < \App\Support\ProfileAttributes::HEIGHT_MIN || $height > \App\Support\ProfileAttributes::HEIGHT_MAX) {
-                    $ctx->send($ctx->t('details.height_invalid', ['min' => \App\Support\ProfileAttributes::HEIGHT_MIN, 'max' => \App\Support\ProfileAttributes::HEIGHT_MAX]));
+                if ($height === null || $height < ProfileAttributes::HEIGHT_MIN || $height > ProfileAttributes::HEIGHT_MAX) {
+                    $ctx->send($ctx->t('details.height_invalid', ['min' => ProfileAttributes::HEIGHT_MIN, 'max' => ProfileAttributes::HEIGHT_MAX]));
 
                     return;
                 }
@@ -454,7 +455,7 @@ class RegistrationFlow
                 break;
 
             case 'intention':
-                $rows = collect(\App\Support\ProfileAttributes::INTENTIONS)->map(fn ($code) => [$ctx->t('attr.intention.'.$code), 'reg:in:'.$code])
+                $rows = collect(ProfileAttributes::INTENTIONS)->map(fn ($code) => [$ctx->t('attr.intention.'.$code), 'reg:in:'.$code])
                     ->chunk(2)->map->values()->map->all()->values()->all();
                 $rows[] = [[$ctx->t('buttons.skip_step'), 'reg:in:skip']];
                 $rows[] = $back;
@@ -652,7 +653,9 @@ class RegistrationFlow
         $ctx->removeButtons();
         $ctx->user->refresh();
         $ctx->clearState();
-        app(MenuHandler::class)->show($ctx, $ctx->t(config('lovmi.moderation.premoderation') ? 'registration.published_premoderation' : 'registration.published'));
+        // Held at publish (open reports carried over from an earlier account): never claim the profile is live.
+        $held = ! in_array($ctx->user->profile?->fresh()?->moderation_status?->value, app(\App\Services\Eligibility::class)->visibleModerationStatuses(), true);
+        app(MenuHandler::class)->show($ctx, $ctx->t($held || config('lovmi.moderation.premoderation') ? 'registration.published_premoderation' : 'registration.published'));
     }
 
     private function advance(Context $ctx): void

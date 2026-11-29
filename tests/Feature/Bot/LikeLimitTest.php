@@ -2,16 +2,25 @@
 
 namespace Tests\Feature\Bot;
 
+use App\Models\Block;
 use App\Models\DailyLikeUsage;
+use App\Models\DatingMatch;
 use App\Models\Like;
+use App\Models\Profile;
 use App\Models\ProfileSkip;
+use App\Models\Referral;
 use App\Models\User;
+use App\Monetization\Features;
 use App\Services\AccountDeletionService;
 use App\Services\DailyLikeAllowance;
 use App\Services\LikeResult;
 use App\Services\LikeService;
 use App\Services\MatchService;
+use App\Telegram\UpdateProcessor;
+use Carbon\Carbon;
 use Carbon\CarbonImmutable;
+use Illuminate\Database\QueryException;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use RuntimeException;
 use Tests\TestCase;
@@ -32,7 +41,7 @@ class LikeLimitTest extends TestCase
     protected function tearDown(): void
     {
         CarbonImmutable::setTestNow();
-        \Carbon\Carbon::setTestNow();
+        Carbon::setTestNow();
         parent::tearDown();
     }
 
@@ -116,7 +125,7 @@ class LikeLimitTest extends TestCase
             'id' => 'cb-dup', 'from' => $this->tgFrom($this->liker), 'data' => 'd:like:'.$target->public_id,
             'message' => ['message_id' => 1, 'date' => time(), 'chat' => ['id' => $this->liker->telegram_id, 'type' => 'private']],
         ]];
-        $processor = app(\App\Telegram\UpdateProcessor::class);
+        $processor = app(UpdateProcessor::class);
 
         $this->assertSame('processed', $processor->ingest($update));
         $this->assertSame('duplicate', $processor->ingest($update));
@@ -150,7 +159,7 @@ class LikeLimitTest extends TestCase
     {
         [$banned, $blocked] = $this->targets(2);
         $banned->update(['status' => 'banned']);
-        \App\Models\Block::query()->create(['blocker_id' => $blocked->id, 'blocked_id' => $this->liker->id, 'created_at' => now()]);
+        Block::query()->create(['blocker_id' => $blocked->id, 'blocked_id' => $this->liker->id, 'created_at' => now()]);
 
         $this->assertSame(LikeResult::UNAVAILABLE, $this->like($banned)->status);
         $this->assertSame(LikeResult::UNAVAILABLE, $this->like($blocked)->status);
@@ -166,7 +175,7 @@ class LikeLimitTest extends TestCase
 
         $this->app->bind(MatchService::class, fn () => new class extends MatchService
         {
-            public function createForPair(int $a, int $b): \App\Models\DatingMatch
+            public function createForPair(int $a, int $b): DatingMatch
             {
                 throw new RuntimeException('simulated failure after the like was written');
             }
@@ -181,12 +190,12 @@ class LikeLimitTest extends TestCase
 
         $this->assertSame(0, $this->used());
         $this->assertDatabaseMissing('likes', ['liker_id' => $this->liker->id]);
-        $this->assertSame(0, \App\Models\DatingMatch::query()->count());
+        $this->assertSame(0, DatingMatch::query()->count());
     }
 
     public function test_allowance_resets_on_the_next_calendar_day_without_any_scheduler(): void
     {
-        \Carbon\Carbon::setTestNow('2026-12-01 10:00:00 UTC');
+        Carbon::setTestNow('2026-12-01 10:00:00 UTC');
         CarbonImmutable::setTestNow('2026-12-01 10:00:00 UTC');
         $targets = $this->targets(22);
         foreach (array_slice($targets, 0, 20) as $target) {
@@ -195,7 +204,7 @@ class LikeLimitTest extends TestCase
         $this->assertSame(LikeResult::LIMIT_REACHED, $this->like($targets[20])->status);
 
         // No command, job or scheduler runs here: only the clock moves.
-        \Carbon\Carbon::setTestNow('2026-12-02 00:00:01 UTC');
+        Carbon::setTestNow('2026-12-02 00:00:01 UTC');
         CarbonImmutable::setTestNow('2026-12-02 00:00:01 UTC');
 
         $this->assertSame(20, app(DailyLikeAllowance::class)->remaining($this->liker));
@@ -207,14 +216,14 @@ class LikeLimitTest extends TestCase
     public function test_reset_happens_exactly_at_midnight_utc(): void
     {
         $targets = $this->targets(21);
-        \Carbon\Carbon::setTestNow('2026-12-01 23:59:59 UTC');
+        Carbon::setTestNow('2026-12-01 23:59:59 UTC');
         CarbonImmutable::setTestNow('2026-12-01 23:59:59 UTC');
         foreach (array_slice($targets, 0, 20) as $target) {
             $this->like($target);
         }
         $this->assertSame(0, app(DailyLikeAllowance::class)->remaining($this->liker));
 
-        \Carbon\Carbon::setTestNow('2026-12-02 00:00:00 UTC');
+        Carbon::setTestNow('2026-12-02 00:00:00 UTC');
         CarbonImmutable::setTestNow('2026-12-02 00:00:00 UTC');
         $this->assertSame(20, app(DailyLikeAllowance::class)->remaining($this->liker));
     }
@@ -281,7 +290,7 @@ class LikeLimitTest extends TestCase
         $reborn = User::query()->where('telegram_id', $telegramId)->firstOrFail();
         $this->assertNotSame($this->liker->id, $reborn->id);
         $reborn->update(['status' => 'active', 'contact_consent_at' => now(), 'contact_method' => 'username']);
-        \App\Models\Profile::query()->create([
+        Profile::query()->create([
             'user_id' => $reborn->id, 'display_name' => 'Again', 'birth_date' => now()->subYears(30)->toDateString(), 'gender' => 'man',
             'country_code' => 'AM', 'photos_count' => 1, 'is_complete' => true, 'moderation_status' => 'approved',
         ]);
@@ -294,7 +303,7 @@ class LikeLimitTest extends TestCase
     {
         foreach (range(1, 3) as $i) {
             $friend = User::factory()->create();
-            \App\Models\Referral::query()->create(['referrer_id' => $this->liker->id, 'referred_user_id' => $friend->id, 'link_used_at' => now(), 'profile_completed_at' => now(), 'activated_at' => now()]);
+            Referral::query()->create(['referrer_id' => $this->liker->id, 'referred_user_id' => $friend->id, 'link_used_at' => now(), 'profile_completed_at' => now(), 'activated_at' => now()]);
         }
 
         $this->assertSame(20, app(DailyLikeAllowance::class)->limit());
@@ -306,7 +315,7 @@ class LikeLimitTest extends TestCase
         [$target] = $this->targets(1);
         $this->like($target);
 
-        $this->expectException(\Illuminate\Database\QueryException::class);
+        $this->expectException(QueryException::class);
         DailyLikeUsage::query()->update(['used' => 21]);
     }
 
@@ -315,7 +324,7 @@ class LikeLimitTest extends TestCase
         [$target] = $this->targets(1);
         $this->like($target);
 
-        $this->expectException(\Illuminate\Database\UniqueConstraintViolationException::class);
+        $this->expectException(UniqueConstraintViolationException::class);
         Like::query()->create(['liker_id' => $this->liker->id, 'liked_id' => $target->id, 'usage_date' => now()->toDateString(), 'created_at' => now()]);
     }
 
@@ -326,7 +335,7 @@ class LikeLimitTest extends TestCase
         $this->assertSame(20, app(DailyLikeAllowance::class)->remaining($this->liker));
         $this->assertSame(20, app(DailyLikeAllowance::class)->remaining($other));
         // Purchases are off by default: nobody can buy their way past the free limit.
-        $this->assertFalse(app(\App\Monetization\Features::class)->paymentsOpen());
-        $this->assertFalse(app(\App\Monetization\Features::class)->purchasable('extra_likes'));
+        $this->assertFalse(app(Features::class)->paymentsOpen());
+        $this->assertFalse(app(Features::class)->purchasable('extra_likes'));
     }
 }

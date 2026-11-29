@@ -3,6 +3,7 @@
 namespace App\Telegram;
 
 use App\Services\Metrics;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Throwable;
@@ -161,8 +162,13 @@ class TelegramClient
     /** Downloads a file for the admin photo proxy. The tokenised URL never leaves the server. */
     public function downloadFile(string $fileId): ?string
     {
-        $file = (array) $this->call('getFile', ['file_id' => $fileId]);
-        $path = (string) ($file['file_path'] ?? '');
+        // Telegram keeps a file path valid for at least an hour: cache it, so a review page with many
+        // photos costs one getFile per photo per 50 minutes instead of one per view.
+        $path = (string) Cache::remember('lovmi:tg:file:'.sha1($fileId), now()->addMinutes(50), function () use ($fileId): string {
+            $file = (array) $this->call('getFile', ['file_id' => $fileId]);
+
+            return (string) ($file['file_path'] ?? '');
+        });
         if ($path === '' || str_contains($path, '..')) {
             return null;
         }

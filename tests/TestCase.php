@@ -5,6 +5,7 @@ namespace Tests;
 use App\Models\User;
 use App\Telegram\UpdateProcessor;
 use Illuminate\Foundation\Testing\TestCase as BaseTestCase;
+use Illuminate\Http\Client\Factory;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
 
@@ -18,7 +19,7 @@ abstract class TestCase extends BaseTestCase
     protected function fakeTelegram(array $overrides = []): void
     {
         // A fresh factory each time: stubs registered earlier would otherwise win.
-        Http::swap(new \Illuminate\Http\Client\Factory);
+        Http::swap(new Factory);
         Http::preventStrayRequests();
         Http::fake($overrides + [
             // Like Telegram: getChat reports the member's current username; has_private_forwards is
@@ -39,7 +40,7 @@ abstract class TestCase extends BaseTestCase
     /** Makes every Bot API call fail with the given Telegram error. */
     protected function telegramFails(int $code, string $description, array $parameters = []): void
     {
-        Http::swap(new \Illuminate\Http\Client\Factory);
+        Http::swap(new Factory);
         Http::preventStrayRequests();
         Http::fake(['telegram.test/*' => Http::response(array_filter([
             'ok' => false, 'error_code' => $code, 'description' => $description, 'parameters' => $parameters,

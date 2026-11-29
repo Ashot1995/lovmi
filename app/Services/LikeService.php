@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Exceptions\LikeLimitExceeded;
+use App\Models\DailyLikeUsage;
 use App\Models\Like;
 use App\Models\User;
 use App\Monetization\Balances;
@@ -165,7 +166,7 @@ class LikeService
      * Purchased Super Likes stay usable whatever the switch says (purchase terms §4: they do not expire);
      * the switch controls sales and the included allowance only.
      */
-    private function takeSuperLike(User $liker, \App\Models\DailyLikeUsage $usage, bool $premium): ?string
+    private function takeSuperLike(User $liker, DailyLikeUsage $usage, bool $premium): ?string
     {
         $mode = $this->features->mode('super_like');
         if ($premium && in_array($mode, ['premium', 'premium_purchase'], true)

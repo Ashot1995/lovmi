@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Exceptions\LikeLimitExceeded;
 use App\Models\DailyLikeUsage;
 use App\Models\User;
 use Carbon\CarbonImmutable;
@@ -89,7 +90,7 @@ class DailyLikeAllowance
         );
 
         if ($updated !== 1) {
-            throw new \App\Exceptions\LikeLimitExceeded;
+            throw new LikeLimitExceeded;
         }
 
         $usage->used++;

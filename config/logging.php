@@ -1,5 +1,6 @@
 <?php
 
+use App\Logging\RedactSecrets;
 use Monolog\Handler\NullHandler;
 use Monolog\Handler\StreamHandler;
 use Monolog\Handler\SyslogUdpHandler;
@@ -59,7 +60,7 @@ return [
         ],
 
         'single' => [
-            'tap' => [App\Logging\RedactSecrets::class],
+            'tap' => [RedactSecrets::class],
             'driver' => 'single',
             'path' => storage_path('logs/laravel.log'),
             'level' => env('LOG_LEVEL', 'debug'),
@@ -67,7 +68,7 @@ return [
         ],
 
         'daily' => [
-            'tap' => [App\Logging\RedactSecrets::class],
+            'tap' => [RedactSecrets::class],
             'driver' => 'daily',
             'path' => storage_path('logs/laravel.log'),
             'level' => env('LOG_LEVEL', 'debug'),
@@ -76,6 +77,7 @@ return [
         ],
 
         'monthly' => [
+            'tap' => [RedactSecrets::class],
             'driver' => 'monthly',
             'path' => storage_path('logs/laravel.log'),
             'level' => env('LOG_LEVEL', 'debug'),
@@ -84,7 +86,7 @@ return [
         ],
 
         'slack' => [
-            'tap' => [App\Logging\RedactSecrets::class],
+            'tap' => [RedactSecrets::class],
             'driver' => 'slack',
             'url' => env('LOG_SLACK_WEBHOOK_URL'),
             'username' => env('LOG_SLACK_USERNAME', env('APP_NAME', 'Laravel')),
@@ -94,7 +96,7 @@ return [
         ],
 
         'papertrail' => [
-            'tap' => [App\Logging\RedactSecrets::class],
+            'tap' => [RedactSecrets::class],
             'driver' => 'monolog',
             'level' => env('LOG_LEVEL', 'debug'),
             'handler' => env('LOG_PAPERTRAIL_HANDLER', SyslogUdpHandler::class),
@@ -107,7 +109,7 @@ return [
         ],
 
         'stderr' => [
-            'tap' => [App\Logging\RedactSecrets::class],
+            'tap' => [RedactSecrets::class],
             'driver' => 'monolog',
             'level' => env('LOG_LEVEL', 'debug'),
             'handler' => StreamHandler::class,
@@ -119,7 +121,7 @@ return [
         ],
 
         'syslog' => [
-            'tap' => [App\Logging\RedactSecrets::class],
+            'tap' => [RedactSecrets::class],
             'driver' => 'syslog',
             'level' => env('LOG_LEVEL', 'debug'),
             'facility' => env('LOG_SYSLOG_FACILITY', LOG_USER),
@@ -127,7 +129,7 @@ return [
         ],
 
         'errorlog' => [
-            'tap' => [App\Logging\RedactSecrets::class],
+            'tap' => [RedactSecrets::class],
             'driver' => 'errorlog',
             'level' => env('LOG_LEVEL', 'debug'),
             'replace_placeholders' => true,
@@ -139,6 +141,7 @@ return [
         ],
 
         'emergency' => [
+            'tap' => [RedactSecrets::class],
             'path' => storage_path('logs/laravel.log'),
         ],
 

@@ -2,11 +2,13 @@
 
 namespace Tests\Feature\Bot;
 
+use App\Models\City;
 use App\Models\Referral;
 use App\Models\User;
 use App\Services\AccountDeletionService;
 use App\Services\LikeService;
 use App\Services\ReferralService;
+use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -58,7 +60,7 @@ class ReferralTest extends TestCase
         $this->tap($tg, 'reg:i:men');
         $this->sendText($tg, '🏙 Choose a city');
         $this->tap($tg, 'reg:c:AM');
-        $this->tap($tg, 'reg:ct:'.\App\Models\City::query()->where('name_en', 'Yerevan')->value('id'));
+        $this->tap($tg, 'reg:ct:'.City::query()->where('name_en', 'Yerevan')->value('id'));
         $this->sendPhoto($tg);
         $this->tap($tg, 'reg:pd');
         $this->tap($tg, 'reg:bs');
@@ -137,10 +139,10 @@ class ReferralTest extends TestCase
         try {
             \DB::transaction(fn () => Referral::query()->create(['referrer_id' => $this->referrer->id, 'referred_user_id' => $friend->id, 'link_used_at' => now()]));
             $this->fail('Duplicate attribution was accepted.');
-        } catch (\Illuminate\Database\QueryException) {
+        } catch (QueryException) {
         }
 
-        $this->expectException(\Illuminate\Database\QueryException::class);
+        $this->expectException(QueryException::class);
         Referral::query()->create(['referrer_id' => $friend->id, 'referred_user_id' => $friend->id, 'link_used_at' => now()]);
     }
 }

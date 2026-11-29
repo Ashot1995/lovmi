@@ -10,6 +10,7 @@ use App\Filament\Resources\Reports\ReportResource;
 use App\Filament\Support\Access;
 use App\Filament\Support\Labels;
 use App\Models\Report;
+use App\Models\Subscription;
 use App\Models\User;
 use App\Monetization\Balances;
 use App\Monetization\Membership;
@@ -160,11 +161,11 @@ class MemberResource extends Resource
                 ->columns(4)
                 ->schema([
                     TextEntry::make('premium_status')->label('Premium')->badge()
-                        ->state(fn (User $record): string => ($current = app(Membership::class)->current($record)) === null ? 'No'
+                        ->state(fn (User $record): string => ($current = static::premium($record)) === null ? 'No'
                             : ($current->source === 'complimentary' ? 'Yes (complimentary)' : ($current->status === 'cancelled' ? 'Yes (renewal cancelled)' : 'Yes (Stars)')))
                         ->color(fn (string $state): string => $state === 'No' ? 'gray' : 'success'),
                     TextEntry::make('premium_until')->label('Current period ends')->placeholder('—')
-                        ->state(fn (User $record): ?string => ($end = app(Membership::class)->current($record)?->current_period_end) === null
+                        ->state(fn (User $record): ?string => ($end = static::premium($record)?->current_period_end) === null
                             ? null : $end->copy()->utc()->format('Y-m-d H:i').' UTC'),
                     TextEntry::make('balance_extra_likes')->label('Additional likes')
                         ->state(fn (User $record): int => app(Balances::class)->get($record->identity_hash, 'extra_likes')),
@@ -225,5 +226,14 @@ class MemberResource extends Resource
             'index' => ListMembers::route('/'),
             'view' => ViewMember::route('/{record}'),
         ];
+    }
+
+    /** The member's current Premium, computed once per record instance (per render). */
+    private static function premium(User $record): ?Subscription
+    {
+        static $cache = null;
+        $cache ??= new \WeakMap;
+
+        return $cache->offsetExists($record) ? $cache[$record] : ($cache[$record] = app(Membership::class)->current($record));
     }
 }

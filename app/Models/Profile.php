@@ -10,7 +10,6 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class Profile extends Model
 {
-
     protected $guarded = ['id'];
 
     protected function casts(): array

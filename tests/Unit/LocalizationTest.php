@@ -2,6 +2,14 @@
 
 namespace Tests\Unit;
 
+use App\Enums\Gender;
+use App\Enums\InterestedIn;
+use App\Enums\ReportCategory;
+use App\Models\Profile;
+use App\Telegram\Context;
+use App\Telegram\Handlers\MenuHandler;
+use App\Telegram\ProfileCard;
+use App\Telegram\Router;
 use Illuminate\Support\Arr;
 use Tests\TestCase;
 
@@ -83,10 +91,10 @@ class LocalizationTest extends TestCase
     {
         $english = $this->strings('en');
         $expected = [
-            ...array_map(fn ($c) => 'report.'.$c->value, \App\Enums\ReportCategory::cases()),
-            ...array_map(fn ($c) => 'gender.'.$c->value, \App\Enums\Gender::cases()),
-            ...array_map(fn ($c) => 'interest.'.$c->value, \App\Enums\InterestedIn::cases()),
-            ...array_map(fn ($c) => 'commands.'.$c, \App\Telegram\Router::COMMANDS),
+            ...array_map(fn ($c) => 'report.'.$c->value, ReportCategory::cases()),
+            ...array_map(fn ($c) => 'gender.'.$c->value, Gender::cases()),
+            ...array_map(fn ($c) => 'interest.'.$c->value, InterestedIn::cases()),
+            ...array_map(fn ($c) => 'commands.'.$c, Router::COMMANDS),
             ...array_map(fn ($c) => 'countries.'.$c, config('lovmi.countries')),
             ...array_map(fn ($c) => 'fields.'.$c, ['name', 'birth_date', 'gender', 'interest', 'location', 'photos', 'bio']),
             ...array_map(fn ($c) => 'moderation.'.$c, ['warning', 'suspended', 'banned', 'restored', 'profile_rejected', 'profile_approved', 'photo_removed', 'appeal_accepted', 'appeal_rejected']),
@@ -106,7 +114,7 @@ class LocalizationTest extends TestCase
             $this->assertCount(8, array_unique($labels), $locale);
             $all = array_merge($all, array_values($labels));
         }
-        $handler = app(\App\Telegram\Handlers\MenuHandler::class);
+        $handler = app(MenuHandler::class);
         foreach ($all as $label) {
             $this->assertNotNull($handler->actionForLabel($label), $label);
         }
@@ -115,10 +123,10 @@ class LocalizationTest extends TestCase
     public function test_unknown_locale_falls_back_to_english(): void
     {
         $this->assertSame(__('bot.common.cancelled', [], 'en'), __('bot.common.cancelled', [], 'de'));
-        $this->assertSame('en', \App\Telegram\Context::suggestLocale('de'));
-        $this->assertSame('en', \App\Telegram\Context::suggestLocale(null));
-        $this->assertSame('ru', \App\Telegram\Context::suggestLocale('ru-RU'));
-        $this->assertSame('hy', \App\Telegram\Context::suggestLocale('hy'));
+        $this->assertSame('en', Context::suggestLocale('de'));
+        $this->assertSame('en', Context::suggestLocale(null));
+        $this->assertSame('ru', Context::suggestLocale('ru-RU'));
+        $this->assertSame('hy', Context::suggestLocale('hy'));
     }
 
     public function test_command_descriptions_fit_telegram_limits(): void
@@ -138,11 +146,11 @@ class LocalizationTest extends TestCase
 
     public function test_unicode_names_and_bios_survive_card_rendering(): void
     {
-        $profile = new \App\Models\Profile(['display_name' => 'Անի <b>', 'birth_date' => now()->subYears(30), 'bio' => 'Привет & добро пожаловать 💜']);
+        $profile = new Profile(['display_name' => 'Անի <b>', 'birth_date' => now()->subYears(30), 'bio' => 'Привет & добро пожаловать 💜']);
         $profile->setRelation('photos', collect());
         $profile->setRelation('city', null);
 
-        $caption = app(\App\Telegram\ProfileCard::class)->caption($profile, 'hy');
+        $caption = app(ProfileCard::class)->caption($profile, 'hy');
 
         $this->assertStringContainsString('<b>Անի &lt;b&gt;, 30</b>', $caption);
         $this->assertStringContainsString('Привет &amp; добро пожаловать 💜', $caption);

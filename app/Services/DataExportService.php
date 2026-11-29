@@ -4,8 +4,11 @@ namespace App\Services;
 
 use App\Models\Block;
 use App\Models\Like;
+use App\Models\Payment;
 use App\Models\Report;
+use App\Models\Subscription;
 use App\Models\User;
+use App\Monetization\Balances;
 
 /** Builds the member's personal data export. Contains only the member's own data. */
 class DataExportService
@@ -80,14 +83,14 @@ class DataExportService
             'moderation' => $user->moderationActions()->where('action', '!=', 'note')->get()->map(fn ($a) => [
                 'action' => $a->action->value, 'reason' => $a->reason, 'date' => $iso($a->created_at),
             ])->all(),
-            'purchases' => \App\Models\Payment::query()->where('identity_hash', $user->identity_hash)->orderBy('id')->get()->map(fn ($p) => [
+            'purchases' => Payment::query()->where('identity_hash', $user->identity_hash)->orderBy('id')->get()->map(fn ($p) => [
                 'reference' => $p->public_id, 'item' => $p->product?->code, 'stars' => $p->stars, 'status' => $p->status,
                 'paid_at' => $iso($p->paid_at), 'refunded_at' => $iso($p->refunded_at),
             ])->all(),
-            'premium' => \App\Models\Subscription::query()->where('identity_hash', $user->identity_hash)->orderBy('id')->get()->map(fn ($s) => [
+            'premium' => Subscription::query()->where('identity_hash', $user->identity_hash)->orderBy('id')->get()->map(fn ($s) => [
                 'source' => $s->source, 'status' => $s->status, 'started_at' => $iso($s->started_at), 'period_end' => $iso($s->current_period_end), 'auto_renew' => $s->auto_renew,
             ])->all(),
-            'balances' => collect(\App\Monetization\Balances::KINDS)->mapWithKeys(fn ($k) => [$k => app(\App\Monetization\Balances::class)->get($user->identity_hash, $k)])->all(),
+            'balances' => collect(Balances::KINDS)->mapWithKeys(fn ($k) => [$k => app(Balances::class)->get($user->identity_hash, $k)])->all(),
             'telegram_contact' => [
                 'consented_at' => $iso($user->contact_consent_at),
                 'shared_as' => $user->contact_method,

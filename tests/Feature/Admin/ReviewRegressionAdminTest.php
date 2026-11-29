@@ -6,8 +6,12 @@ use App\Enums\ModerationStatus;
 use App\Filament\Pages\Auth\Login;
 use App\Filament\Resources\AdminUsers\Pages\EditAdminUser;
 use App\Filament\Resources\AdminUsers\Pages\ListAdminUsers;
+use App\Filament\Resources\Members\Pages\ViewMember;
 use App\Filament\Resources\ProfileReviews\Pages\ListProfileReviews;
+use App\Filament\Support\DashboardStats;
 use App\Models\Report;
+use App\Services\DailyLikeAllowance;
+use App\Services\DiscoveryService;
 use Filament\Actions\Testing\TestAction;
 use Illuminate\Support\Facades\DB;
 use Livewire\Livewire;
@@ -90,7 +94,7 @@ class ReviewRegressionAdminTest extends AdminTestCase
         $held = $this->member([], ['moderation_status' => 'held', 'review_requested_at' => now()]);
         $this->signIn('moderator');
 
-        app(\App\Services\DiscoveryService::class)->recordImpression($pending->profile);
+        app(DiscoveryService::class)->recordImpression($pending->profile);
 
         Livewire::test(ListProfileReviews::class)
             ->assertCanSeeTableRecords([$held->profile, $resubmitted->profile, $pending->profile], inOrder: true);
@@ -102,7 +106,7 @@ class ReviewRegressionAdminTest extends AdminTestCase
         $member->profile->photos()->delete();
         $this->signIn('moderator');
 
-        Livewire::test(\App\Filament\Resources\Members\Pages\ViewMember::class, ['record' => $member->id])
+        Livewire::test(ViewMember::class, ['record' => $member->id])
             ->assertActionHidden('approveProfile')
             ->assertActionHidden('removePhoto');
         $this->assertSame(ModerationStatus::Rejected, $member->profile->fresh()->moderation_status);
@@ -111,9 +115,9 @@ class ReviewRegressionAdminTest extends AdminTestCase
     public function test_like_usage_on_the_dashboard_follows_the_reset_timezone(): void
     {
         config(['lovmi.likes.reset_timezone' => 'Pacific/Kiritimati']); // UTC+14: a different calendar day most of the time
-        $day = app(\App\Services\DailyLikeAllowance::class)->today();
+        $day = app(DailyLikeAllowance::class)->today();
         DB::table('daily_like_usage')->insert(['identity_hash' => str_repeat('z', 64), 'usage_date' => $day, 'used' => 5, 'quota' => 20, 'created_at' => now(), 'updated_at' => now()]);
 
-        $this->assertSame(1, app(\App\Filament\Support\DashboardStats::class)->all()['like_users_today']);
+        $this->assertSame(1, app(DashboardStats::class)->all()['like_users_today']);
     }
 }

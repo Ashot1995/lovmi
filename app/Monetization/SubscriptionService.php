@@ -14,6 +14,7 @@ use App\Services\Settings;
 use App\Telegram\TelegramApiException;
 use App\Telegram\TelegramClient;
 use Carbon\CarbonInterface;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -115,7 +116,7 @@ class SubscriptionService
     }
 
     /** Same predicate as Membership: an auto-renewing subscription keeps running through the grace period. */
-    private function runningStarsQuery(string $identityHash): \Illuminate\Database\Eloquent\Builder
+    private function runningStarsQuery(string $identityHash): Builder
     {
         $grace = now()->subHours((int) config('lovmi.monetization.renewal_grace_hours', 12));
 
@@ -146,20 +147,29 @@ class SubscriptionService
             return 'unchanged';
         }
 
-        try {
-            $this->telegram->editUserStarSubscription($user->telegram_id, $subscription->telegram_payment_charge_id, ! $renew);
-        } catch (TelegramApiException $e) {
-            report($e);
+        // Locked and re-checked: a refund ending this subscription at the same moment must not be undone
+        // (neither at Telegram nor locally) by a Resume tapped just before it.
+        return DB::transaction(function () use ($subscription, $user, $renew): string {
+            $subscription = Subscription::query()->lockForUpdate()->find($subscription->id);
+            if ($subscription === null || ! in_array($subscription->status, ['active', 'cancelled'], true)) {
+                return 'none';
+            }
+            if ($subscription->auto_renew === $renew) {
+                return 'unchanged';
+            }
+            try {
+                $this->telegram->editUserStarSubscription($user->telegram_id, $subscription->telegram_payment_charge_id, ! $renew);
+            } catch (TelegramApiException $e) {
+                report($e);
 
-            return 'failed';
-        }
+                return 'failed';
+            }
+            $this->markRenewal($subscription, $renew, 'member');
 
-        $this->markRenewal($subscription, $renew, 'member');
-
-        return 'ok';
+            return 'ok';
+        });
     }
 
-    /** Telegram tells us the member cancelled renewal in their Telegram settings. */
     /** Turns renewal off at Telegram and locally (best effort at Telegram; audited when it fails). */
     public function stopRenewalAtTelegram(Subscription $subscription, int $telegramUserId): void
     {
@@ -173,12 +183,22 @@ class SubscriptionService
         $this->markRenewal($subscription, false, 'duplicate');
     }
 
-    public function markRenewal(Subscription $subscription, bool $renew, string $by): void
+    /** Telegram tells us the member cancelled renewal (or the member/bot changed it). Never revives an ended subscription. */
+    public function markRenewal(Subscription $subscription, bool $renew, string $by): bool
     {
-        $subscription->update($renew
+        $changes = $renew
             ? ['auto_renew' => true, 'status' => 'active', 'cancelled_at' => null]
-            : ['auto_renew' => false, 'status' => 'cancelled', 'cancelled_at' => now()]);
+            : ['auto_renew' => false, 'status' => 'cancelled', 'cancelled_at' => now()];
+        // Conditional: a subscription that was refunded, revoked or expired meanwhile stays as it is.
+        $updated = Subscription::query()->whereKey($subscription->id)->whereIn('status', ['active', 'cancelled'])
+            ->update($changes + ['updated_at' => now()]);
+        if ($updated !== 1) {
+            return false;
+        }
+        $subscription->forceFill($changes)->syncOriginal();
         $this->audit->log($renew ? 'subscription.resume' : 'subscription.cancel', $subscription, ['by' => $by]);
+
+        return true;
     }
 
     public function grantComplimentary(User $user, int $days, AdminUser $admin, ?string $note): Subscription
@@ -240,15 +260,25 @@ class SubscriptionService
                 ->orWhere(fn ($q) => $q->where('status', 'active')->where('auto_renew', true)->where('current_period_end', '<=', $grace)))
             ->limit(500)->get();
 
+        $expired = 0;
         foreach ($due as $subscription) {
-            $subscription->update(['status' => 'expired', 'ended_at' => now()]);
+            // Conditional on still being due: a renewal or extension committed meanwhile wins.
+            $updated = Subscription::query()->whereKey($subscription->id)->whereIn('status', ['active', 'cancelled'])
+                ->where(fn ($q) => $q
+                    ->where(fn ($w) => $w->where(fn ($x) => $x->where('status', 'cancelled')->orWhere('auto_renew', false)->orWhere('source', 'complimentary'))->where('current_period_end', '<=', now()))
+                    ->orWhere(fn ($w) => $w->where('status', 'active')->where('auto_renew', true)->where('current_period_end', '<=', $grace)))
+                ->update(['status' => 'expired', 'ended_at' => now(), 'updated_at' => now()]);
+            if ($updated !== 1) {
+                continue;
+            }
+            $expired++;
             $this->audit->log('subscription.expire', $subscription);
             if ($subscription->user_id && ! app(Membership::class)->isPremium($subscription->identity_hash)) {
                 $this->notifications->notify($subscription->user_id, NotificationType::Premium, 'premium-expired:'.$subscription->id, ['kind' => 'expired']);
             }
         }
 
-        return $due->count();
+        return $expired;
     }
 
     /** Monthly benefits (boost credits), granted once per paid period. */

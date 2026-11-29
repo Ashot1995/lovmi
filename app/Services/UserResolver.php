@@ -4,9 +4,9 @@ namespace App\Services;
 
 use App\Enums\UserStatus;
 use App\Models\BannedIdentity;
-use Illuminate\Support\Facades\DB;
 use App\Models\User;
 use Illuminate\Database\UniqueConstraintViolationException;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
 class UserResolver

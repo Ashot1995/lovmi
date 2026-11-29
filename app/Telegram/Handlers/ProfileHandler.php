@@ -5,9 +5,12 @@ namespace App\Telegram\Handlers;
 use App\Enums\ModerationStatus;
 use App\Enums\UserStatus;
 use App\Services\ProfileService;
+use App\Support\Html;
+use App\Support\ProfileAttributes;
 use App\Telegram\Context;
 use App\Telegram\Keyboard;
 use App\Telegram\ProfileCard;
+use App\Telegram\TelegramApiException;
 
 class ProfileHandler
 {
@@ -31,7 +34,7 @@ class ProfileHandler
         }
 
         $status = match (true) {
-            $profile->moderation_status === ModerationStatus::Rejected => $ctx->t('profile.status_rejected', ['reason' => \App\Support\Html::e($profile->moderation_note ?? '')]),
+            $profile->moderation_status === ModerationStatus::Rejected => $ctx->t('profile.status_rejected', ['reason' => Html::e($profile->moderation_note ?? '')]),
             $profile->moderation_status === ModerationStatus::Held => $ctx->t('profile.status_held'),
             $profile->moderation_status === ModerationStatus::Resubmitted => $ctx->t('profile.status_resubmitted'),
             $user->status === UserStatus::Hidden => $ctx->t('profile.status_hidden'),
@@ -185,7 +188,7 @@ class ProfileHandler
         if ($profile === null) {
             return;
         }
-        $A = \App\Support\ProfileAttributes::class;
+        $A = ProfileAttributes::class;
         // Leaving the height prompt by any other button must not keep reading later text as a height.
         if ($action !== 'hgt' && $ctx->state()?->flow === 'edit' && $ctx->state()?->step === 'height') {
             $ctx->clearState();
@@ -248,7 +251,7 @@ class ProfileHandler
                 $ctx->tg->editText($ctx->chatId, $id, $ctx->t($promptKey), Keyboard::inline($rows));
 
                 return;
-            } catch (\App\Telegram\TelegramApiException) {
+            } catch (TelegramApiException) {
                 // fall through and send a new message
             }
         }

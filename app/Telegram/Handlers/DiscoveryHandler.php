@@ -3,7 +3,13 @@
 namespace App\Telegram\Handlers;
 
 use App\Enums\UserStatus;
+use App\Models\Profile;
 use App\Models\User;
+use App\Monetization\AdService;
+use App\Monetization\Balances;
+use App\Monetization\Features;
+use App\Monetization\Membership;
+use App\Monetization\UndoService;
 use App\Services\BlockService;
 use App\Services\DailyLikeAllowance;
 use App\Services\DiscoveryService;
@@ -69,23 +75,23 @@ class DiscoveryHandler
     }
 
     /** Sends one discovery card (also used to bring back a profile after "undo"). */
-    private function renderCard(Context $ctx, User $user, \App\Models\Profile $profile, ?float $distanceKm): void
+    private function renderCard(Context $ctx, User $user, Profile $profile, ?float $distanceKm): void
     {
         $id = $profile->user->public_id;
         $limit = $this->allowance->limit();
-        $premium = app(\App\Monetization\Membership::class)->isPremium($user);
+        $premium = app(Membership::class)->isPremium($user);
         $footer = $premium
             ? $ctx->t('likes.unlimited')
             : $ctx->t('likes.remaining', ['remaining' => $this->allowance->remaining($user), 'limit' => $limit]);
 
-        $features = app(\App\Monetization\Features::class);
+        $features = app(Features::class);
         $rows = [
             [[$ctx->t('buttons.like'), "d:like:{$id}"], [$ctx->t('buttons.skip'), "d:skip:{$id}"]],
             array_values(array_filter([
                 // Also when the feature is off: Super Likes already bought stay usable.
-                $features->isOn('super_like') || app(\App\Monetization\Balances::class)->get($user->identity_hash, 'super_likes') > 0
+                $features->isOn('super_like') || app(Balances::class)->get($user->identity_hash, 'super_likes') > 0
                     ? [$ctx->t('buttons.super_like'), "d:super:{$id}"] : null,
-                app(\App\Monetization\UndoService::class)->available($user) ? [$ctx->t('buttons.undo'), 'd:undo'] : null,
+                app(UndoService::class)->available($user) ? [$ctx->t('buttons.undo'), 'd:undo'] : null,
             ])),
             array_values(array_filter([
                 $profile->photos->count() > 1 ? [$ctx->t('buttons.more_photos'), "d:photos:{$id}"] : null,
@@ -106,7 +112,7 @@ class DiscoveryHandler
         $ctx->setState('discovery', 'card', ['candidate' => $id, 'message_id' => $sent['message_id'] ?? null]);
 
         // Sponsored placement after every N viewed profiles (never for Premium).
-        if ($ad = app(\App\Monetization\AdService::class)->afterProfileView($user)) {
+        if ($ad = app(AdService::class)->afterProfileView($user)) {
             app(AdHandler::class)->render($ctx, $ad['campaign'], $ad['impression']);
         }
     }
@@ -247,14 +253,14 @@ class DiscoveryHandler
             $result->status === LikeResult::DUPLICATE => $ctx->t('likes.already'),
             ! $result->created() => $ctx->t('errors.profile_unavailable'),
             $result->unlimited => $ctx->t('likes.sent_unlimited'),
-            $result->source === 'extra' => $ctx->t('likes.sent_extra', ['balance' => app(\App\Monetization\Balances::class)->get($ctx->user->identity_hash, 'extra_likes')]),
+            $result->source === 'extra' => $ctx->t('likes.sent_extra', ['balance' => app(Balances::class)->get($ctx->user->identity_hash, 'extra_likes')]),
             default => $ctx->t('likes.sent', ['remaining' => $result->remaining, 'limit' => $result->limit]),
         };
     }
 
     private function undo(Context $ctx): void
     {
-        [$status, $target] = app(\App\Monetization\UndoService::class)->undo($ctx->user);
+        [$status, $target] = app(UndoService::class)->undo($ctx->user);
         if ($status !== 'ok') {
             $ctx->answer($ctx->t('undo.'.$status), true);
             if ($status === 'not_allowed') {

@@ -2,9 +2,9 @@
 
 namespace App\Http\Middleware;
 
-use App\Services\Metrics;
 use Closure;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\RateLimiter;
 use Symfony\Component\HttpFoundation\Response;
 
 class VerifyTelegramSecret
@@ -17,7 +17,7 @@ class VerifyTelegramSecret
         // Fails closed when no secret is configured. Constant-time comparison.
         if ($expected === '' || $given === '' || ! hash_equals($expected, $given)) {
             // Counted in Redis, not PostgreSQL: unauthenticated traffic must not cause database writes.
-            \Illuminate\Support\Facades\RateLimiter::hit('webhook_rejected', 86400);
+            RateLimiter::hit('webhook_rejected', 86400);
 
             abort(403);
         }

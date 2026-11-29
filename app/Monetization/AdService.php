@@ -27,17 +27,20 @@ class AdService
     /** Counts a viewed profile and returns a sponsored placement when one is due. */
     public function afterProfileView(User $viewer): ?array
     {
-        if ($viewer->identity_hash === null) {
+        // Nothing to count when no sponsored card can be shown (ads off, or a Premium member).
+        if ($viewer->identity_hash === null || ! $this->features->isOn('ads') || $this->membership->isPremium($viewer)) {
             return null;
         }
-        $viewed = DB::transaction(function () use ($viewer) {
-            $usage = $this->allowance->lockToday($viewer);
-            DB::update('UPDATE daily_like_usage SET profiles_viewed = profiles_viewed + 1 WHERE id = ?', [$usage->id]);
+        // One atomic upsert; no explicit row lock shared with the member's likes.
+        $viewed = (int) DB::selectOne(
+            'INSERT INTO daily_like_usage (identity_hash, usage_date, used, quota, profiles_viewed, created_at, updated_at)
+             VALUES (?, ?, 0, ?, 1, now(), now())
+             ON CONFLICT (identity_hash, usage_date) DO UPDATE SET profiles_viewed = daily_like_usage.profiles_viewed + 1
+             RETURNING profiles_viewed',
+            [$viewer->identity_hash, $this->allowance->today(), $this->allowance->limit()],
+        )->profiles_viewed;
 
-            return $usage->profiles_viewed + 1;
-        });
-
-        if ($viewed % $this->settings->int('ads.interval') !== 0 || ! $this->features->isOn('ads') || $this->membership->isPremium($viewer)) {
+        if ($viewed % $this->settings->int('ads.interval') !== 0) {
             return null;
         }
 

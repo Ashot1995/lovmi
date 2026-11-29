@@ -8,8 +8,8 @@ use App\Models\User;
 use App\Services\BlockService;
 use App\Services\DiscoveryService;
 use App\Services\MatchService;
-use App\Services\TelegramContact;
 use App\Services\Metrics;
+use App\Services\TelegramContact;
 use App\Support\Html;
 use App\Telegram\Keyboard;
 use App\Telegram\TelegramApiException;
@@ -55,7 +55,7 @@ class SendNotification implements ShouldQueue
 
         try {
             $this->deliver($notification, $telegram, $blocks, $matches, $discovery, $metrics);
-        } catch (\Throwable $e) {
+        } catch (Throwable $e) {
             // Unexpected failure: give the row back (or give up after many attempts) instead of
             // leaving it claimed, then let the queue record the exception.
             if ($notification->attempts >= 8) {
@@ -273,7 +273,10 @@ class SendNotification implements ShouldQueue
 
             case NotificationType::SuperLike:
                 // Never reveals who: the recipient finds the Super Like at the top of "who liked me".
-                return $user->isActive() ? [$t('notify.super_like'), Keyboard::inline([[[$t('buttons.see_likes'), 'menu:likes']]])] : null;
+                // Only while that Super Like is still waiting in the list (not reported, blocked or answered).
+                $pending = isset($payload['from']) && $discovery->receivedLikes($user)->where('liker_id', (int) $payload['from'])->exists();
+
+                return $user->isActive() && $pending ? [$t('notify.super_like'), Keyboard::inline([[[$t('buttons.see_likes'), 'menu:likes']]])] : null;
 
             case NotificationType::Premium:
                 $kind = (string) ($payload['kind'] ?? '');

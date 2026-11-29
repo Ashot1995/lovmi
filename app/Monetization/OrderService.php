@@ -3,9 +3,10 @@
 namespace App\Monetization;
 
 use App\Models\PaymentOrder;
-use App\Services\Eligibility;
 use App\Models\Product;
 use App\Models\User;
+use App\Services\Eligibility;
+use App\Services\Settings;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Str;
 
@@ -59,7 +60,7 @@ class OrderService
             'quantity' => $product->quantity,
             'stars' => $price->stars,
             'status' => 'created',
-            'expires_at' => now()->addMinutes(app(\App\Services\Settings::class)->int('orders.ttl_minutes')),
+            'expires_at' => now()->addMinutes(app(Settings::class)->int('orders.ttl_minutes')),
         ]);
         app(FinancialAudit::class)->log('order.create', $order, ['product' => $product->code, 'stars' => $price->stars]);
 

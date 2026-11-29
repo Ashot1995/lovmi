@@ -12,6 +12,7 @@ use App\Models\Profile;
 use App\Models\ProfilePhoto;
 use App\Models\User;
 use App\Models\UserPreference;
+use App\Support\ProfileAttributes;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 use Throwable;
@@ -19,7 +20,9 @@ use Throwable;
 class ProfileService
 {
     public const BIRTH_OK = 'ok';
+
     public const BIRTH_INVALID = 'invalid';
+
     public const BIRTH_UNDERAGE = 'underage';
 
     public function __construct(
@@ -119,17 +122,17 @@ class ProfileService
     {
         $clean = [];
         if (array_key_exists('intention', $changes)) {
-            $clean['intention'] = in_array($changes['intention'], \App\Support\ProfileAttributes::INTENTIONS, true) ? $changes['intention'] : null;
+            $clean['intention'] = in_array($changes['intention'], ProfileAttributes::INTENTIONS, true) ? $changes['intention'] : null;
         }
         if (array_key_exists('height_cm', $changes)) {
             $h = $changes['height_cm'];
-            $clean['height_cm'] = is_int($h) && $h >= \App\Support\ProfileAttributes::HEIGHT_MIN && $h <= \App\Support\ProfileAttributes::HEIGHT_MAX ? $h : null;
+            $clean['height_cm'] = is_int($h) && $h >= ProfileAttributes::HEIGHT_MIN && $h <= ProfileAttributes::HEIGHT_MAX ? $h : null;
         }
         if (array_key_exists('languages', $changes)) {
-            $clean['languages'] = \App\Support\ProfileAttributes::clean((array) $changes['languages'], \App\Support\ProfileAttributes::LANGUAGES);
+            $clean['languages'] = ProfileAttributes::clean((array) $changes['languages'], ProfileAttributes::LANGUAGES);
         }
         if (array_key_exists('interests', $changes)) {
-            $clean['interests'] = \App\Support\ProfileAttributes::clean((array) $changes['interests'], \App\Support\ProfileAttributes::INTERESTS, \App\Support\ProfileAttributes::MAX_INTERESTS);
+            $clean['interests'] = ProfileAttributes::clean((array) $changes['interests'], ProfileAttributes::INTERESTS, ProfileAttributes::MAX_INTERESTS);
         }
         if ($clean !== []) {
             DB::transaction(fn () => Profile::query()->lockForUpdate()->findOrFail($profile->id)->update($clean));

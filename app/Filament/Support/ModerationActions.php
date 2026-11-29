@@ -6,6 +6,7 @@ use App\Enums\ModerationStatus;
 use App\Enums\ReportStatus;
 use App\Enums\UserStatus;
 use App\Exceptions\ModerationNotAllowed;
+use App\Filament\Resources\Members\MemberResource;
 use App\Models\BannedIdentity;
 use App\Models\Profile;
 use App\Models\ProfilePhoto;
@@ -25,6 +26,7 @@ use Filament\Forms\Components\Toggle;
 use Filament\Notifications\Notification;
 use Filament\Support\Icons\Heroicon;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Facades\Cache;
 
 /**
  * Every moderation button in the panel is built here, so each one has the same three guarantees:
@@ -150,7 +152,13 @@ class ModerationActions
                 $telegramId = $member->telegram_id;
                 $locale = $member->locale ?? config('lovmi.fallback_locale');
 
-                if (! app(AccountDeletionService::class)->delete($member)) {
+                // Under the member's bot lock, like their own /delete: an update being handled right now
+                // cannot recreate profile or state rows on the anonymised account afterwards.
+                $delete = fn (): bool => app(AccountDeletionService::class)->delete($member);
+                $deleted = $telegramId !== null
+                    ? Cache::lock('lovmi:tg:'.$telegramId, 90)->block(15, $delete)
+                    : $delete();
+                if (! $deleted) {
                     static::refused('This account could not be deleted in its current state.');
 
                     return;
@@ -166,7 +174,7 @@ class ModerationActions
                 }
                 static::done('Member deleted.');
             })
-            ->successRedirectUrl(fn (): string => \App\Filament\Resources\Members\MemberResource::getUrl('index'));
+            ->successRedirectUrl(fn (): string => MemberResource::getUrl('index'));
     }
 
     public static function restore(): Action
@@ -234,7 +242,7 @@ class ModerationActions
     public static function removePhoto(): Action
     {
         return static::make('removePhoto', 'Remove photo', ['profiles.review'], 'danger', Heroicon::OutlinedPhoto)
-            ->visible(fn (Model $record): bool => Access::can('profiles.review') && (static::profile($record)?->photos()->count() ?? 0) > 1)
+            ->visible(fn (Model $record): bool => Access::can('profiles.review') && (static::profile($record)?->photos->count() ?? 0) > 1)
             ->modalDescription('The photo is deleted and the member is told why. The only photo cannot be removed — reject the profile instead.')
             ->schema(fn (Model $record): array => [
                 Select::make('photo_id')->label('Photo')->required()->native(false)
@@ -319,7 +327,7 @@ class ModerationActions
         $profile = static::profile($record);
 
         return $profile !== null && $profile->is_complete && $profile->moderation_status !== $target
-            && ($target !== ModerationStatus::Approved || $profile->photos()->exists());
+            && ($target !== ModerationStatus::Approved || $profile->photos->isNotEmpty());
     }
 
     /** @return array<int, string> */

@@ -1,6 +1,8 @@
 # Database
 
-PostgreSQL 17. Migrations: `database/migrations/2026_11_28_00000{1..5}_*.php`.
+PostgreSQL 17. Migrations: `database/migrations/2026_11_28_00000{1..5}_*.php` (core) and
+`2026_11_29_00000{1..8}_*.php` (monetisation, chat removal, review hardening, indexes).
+`notification_preferences.messages` is a vestigial column from the removed chat (no longer read).
 All identifiers are `BIGINT`; Telegram ids are `BIGINT` (they can use up to 52 bits). No floats are
 used for identifiers. Coordinates are `NUMERIC(5,2)` / `NUMERIC(6,2)` — deliberately coarse.
 

@@ -4,7 +4,9 @@ namespace App\Monetization;
 
 use App\Models\Payment;
 use App\Models\PaymentEvent;
+use App\Models\PaymentOrder;
 use App\Telegram\TelegramClient;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -50,7 +52,7 @@ class Reconciliation
                     if (! Payment::query()->where('telegram_payment_charge_id', $id)->exists()) {
                         $period = (int) ($source['subscription_period'] ?? 0);
                         $orderId = ($publicId = InvoicePayload::parse($source['invoice_payload'] ?? null))
-                            ? \App\Models\PaymentOrder::query()->where('public_id', $publicId)->value('id') : null;
+                            ? PaymentOrder::query()->where('public_id', $publicId)->value('id') : null;
                         // First charge of a subscription when no other charge of the order is known yet;
                         // the period ends one subscription_period after the transaction date.
                         $isFirst = $period > 0 && ($orderId === null || ! Payment::query()->where('order_id', $orderId)->exists());
@@ -89,7 +91,7 @@ class Reconciliation
         $reachedEnd = isset($transactions) && count($transactions) < 100;
 
         // Only payments inside the window this run actually read can be reported as missing.
-        $since = $start === 0 ? now()->subDays(30) : ($oldestSeen !== null ? \Illuminate\Support\Carbon::createFromTimestamp($oldestSeen)->max(now()->subDays(30)) : now());
+        $since = $start === 0 ? now()->subDays(30) : ($oldestSeen !== null ? Carbon::createFromTimestamp($oldestSeen)->max(now()->subDays(30)) : now());
         // Only a run that read up to the newest transaction can tell that a recent payment is missing.
         $missing = ! $reachedEnd ? [] : Payment::query()->where('paid_at', '>', $since)->pluck('telegram_payment_charge_id')
             ->reject(fn (string $charge) => isset($seen[$charge]))->values()->all();

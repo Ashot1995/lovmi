@@ -9,6 +9,7 @@ use App\Models\Notification;
 use App\Models\TelegramUpdate;
 use App\Models\User;
 use App\Services\LikeService;
+use App\Telegram\Router;
 use App\Telegram\TelegramApiException;
 use App\Telegram\TelegramClient;
 use App\Telegram\UpdateProcessor;
@@ -114,12 +115,12 @@ class TelegramIntegrationTest extends TestCase
         $this->fakeTelegram();
         $member = User::factory()->member()->create();
 
-        foreach (\App\Telegram\Router::COMMANDS as $command) {
+        foreach (Router::COMMANDS as $command) {
             $before = count($this->telegramCalls());
             $this->assertSame('processed', $this->sendText($member, '/'.$command), $command);
             $this->assertGreaterThan($before, count($this->telegramCalls()), "/{$command} sent nothing");
         }
-        $this->assertCount(16, \App\Telegram\Router::COMMANDS);
+        $this->assertCount(16, Router::COMMANDS);
     }
 
     public function test_webhook_rejects_missing_or_wrong_secret(): void

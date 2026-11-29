@@ -3,15 +3,18 @@
 namespace Tests\Feature\Bot;
 
 use App\Enums\UserStatus;
-use App\Models\ConversationMessage;
+use App\Jobs\SendNotification;
 use App\Models\DatingMatch;
+use App\Models\Like;
 use App\Models\Notification;
 use App\Models\User;
 use App\Services\BlockService;
-use App\Services\ChatService;
+use App\Services\DailyLikeAllowance;
+use App\Services\DiscoveryService;
 use App\Services\LikeService;
 use App\Services\MatchService;
 use App\Services\NotificationService;
+use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -71,7 +74,7 @@ class MatchTest extends TestCase
         $this->assertFalse($again->wasRecentlyCreated);
         $this->assertSame(1, DatingMatch::query()->count());
 
-        $this->expectException(\Illuminate\Database\QueryException::class);
+        $this->expectException(QueryException::class);
         DatingMatch::query()->create(['public_id' => 'x', 'user_low_id' => $match->user_high_id, 'user_high_id' => $match->user_low_id]);
     }
 
@@ -86,7 +89,7 @@ class MatchTest extends TestCase
 
         // Re-running an already sent job sends nothing.
         $id = Notification::query()->where('type', 'match_created')->value('id');
-        \App\Jobs\SendNotification::dispatchSync($id);
+        SendNotification::dispatchSync($id);
         $this->assertCount(1, array_filter($this->sentTexts($this->ara), fn ($t) => str_contains($t, "It's a match")));
     }
 
@@ -118,10 +121,10 @@ class MatchTest extends TestCase
 
         $this->tap($this->anna, 'l:skip:'.$this->ara->public_id);     // skip Ara -> Karen shown
         $this->assertStringContainsString('Karen', collect($this->telegramCalls('sendPhoto'))->last()[1]['caption']);
-        $this->assertSame(0, app(\App\Services\DailyLikeAllowance::class)->used($this->anna));
+        $this->assertSame(0, app(DailyLikeAllowance::class)->used($this->anna));
 
         $this->tap($this->anna, 'l:like:'.$karen->public_id);         // like back -> match, costs one
-        $this->assertSame(1, app(\App\Services\DailyLikeAllowance::class)->used($this->anna));
+        $this->assertSame(1, app(DailyLikeAllowance::class)->used($this->anna));
         $this->assertSame(1, DatingMatch::query()->count());
         $this->assertSent('Nobody new has liked you yet', $this->anna);
     }
@@ -134,14 +137,14 @@ class MatchTest extends TestCase
         $this->tap($this->anna, 'l:photos:'.$stranger->public_id);
         $this->tap($this->anna, 'l:block:'.$stranger->public_id);
 
-        $this->assertSame(0, \App\Models\Like::query()->count());
+        $this->assertSame(0, Like::query()->count());
         $this->assertSame(0, \DB::table('blocks')->count());
     }
 
     public function test_unavailable_likers_are_removed_from_received_likes(): void
     {
         app(LikeService::class)->like($this->ara, $this->anna);
-        $discovery = app(\App\Services\DiscoveryService::class);
+        $discovery = app(DiscoveryService::class);
         $this->assertSame(1, $discovery->receivedLikes($this->anna)->count());
 
         $this->ara->update(['status' => UserStatus::Banned]);

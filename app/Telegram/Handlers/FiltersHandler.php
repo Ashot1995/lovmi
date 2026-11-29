@@ -8,6 +8,7 @@ use App\Monetization\Features;
 use App\Support\ProfileAttributes;
 use App\Telegram\Context;
 use App\Telegram\Keyboard;
+use App\Telegram\TelegramApiException;
 
 /**
  * Advanced discovery filters. Each filter is enabled for everyone, Premium only, or disabled in the
@@ -93,7 +94,7 @@ class FiltersHandler
                 $ctx->tg->editText($ctx->chatId, $id, $text, Keyboard::inline($rows));
 
                 return;
-            } catch (\App\Telegram\TelegramApiException) {
+            } catch (TelegramApiException) {
             }
         }
         $ctx->send($text, Keyboard::inline($rows));

@@ -5,6 +5,7 @@ namespace App\Telegram;
 use App\Jobs\ProcessTelegramUpdate;
 use App\Models\TelegramUpdate;
 use App\Models\User;
+use App\Monetization\PaymentProcessor;
 use App\Services\Metrics;
 use App\Services\UserResolver;
 use Illuminate\Contracts\Cache\LockTimeoutException;
@@ -159,19 +160,19 @@ class UpdateProcessor
             if (! is_string($query['id'] ?? null) || ! is_int($query['from']['id'] ?? null)) {
                 return 'ignored';
             }
-            app(\App\Monetization\PaymentProcessor::class)->preCheckout($query);
+            app(PaymentProcessor::class)->preCheckout($query);
 
             return 'processed';
         }
         if (is_array($update['subscription'] ?? null)) {
-            app(\App\Monetization\PaymentProcessor::class)->subscriptionUpdated($update['subscription']);
+            app(PaymentProcessor::class)->subscriptionUpdated($update['subscription']);
 
             return 'processed';
         }
         $paymentMessage = $update['message'] ?? null;
         if (is_array($paymentMessage) && is_int($paymentMessage['from']['id'] ?? null)
             && (is_array($paymentMessage['successful_payment'] ?? null) || is_array($paymentMessage['refunded_payment'] ?? null))) {
-            $processor = app(\App\Monetization\PaymentProcessor::class);
+            $processor = app(PaymentProcessor::class);
             is_array($paymentMessage['successful_payment'] ?? null)
                 ? $processor->receivePayment($paymentMessage['successful_payment'], $paymentMessage['from']['id'])
                 : $processor->receiveRefund($paymentMessage['refunded_payment'], $paymentMessage['from']['id']);

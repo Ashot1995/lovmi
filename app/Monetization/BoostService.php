@@ -5,6 +5,7 @@ namespace App\Monetization;
 use App\Models\Boost;
 use App\Models\User;
 use App\Services\Settings;
+use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
 
 class BoostService
@@ -63,7 +64,7 @@ class BoostService
     {
         $end = Boost::query()->where('user_id', $user->id)->whereNull('cancelled_at')->where('ends_at', '>', now())->max('ends_at');
 
-        return $end ? (int) ceil(now()->diffInSeconds(\Carbon\Carbon::parse($end)) / 60) : 0;
+        return $end ? (int) ceil(now()->diffInSeconds(Carbon::parse($end)) / 60) : 0;
     }
 
     public function cancelForPayment(int $paymentId): int

@@ -19,7 +19,6 @@ use App\Services\AccountDeletionService;
 use App\Services\LikeService;
 use App\Services\Settings;
 use App\Services\TelegramContact;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 
 /** Regression tests for the findings of review pass 2. */

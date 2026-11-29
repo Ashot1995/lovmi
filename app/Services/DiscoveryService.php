@@ -7,6 +7,8 @@ use App\Enums\InterestedIn;
 use App\Models\Like;
 use App\Models\Profile;
 use App\Models\User;
+use App\Models\UserPreference;
+use App\Monetization\Features;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
@@ -161,9 +163,9 @@ class DiscoveryService
      *
      * @return array{0: string, 1: array<string, mixed>}
      */
-    private function advancedFilters(User $viewer, \App\Models\UserPreference $prefs): array
+    private function advancedFilters(User $viewer, UserPreference $prefs): array
     {
-        $features = app(\App\Monetization\Features::class);
+        $features = app(Features::class);
         $on = fn (string $key) => $features->includedFor($key, $viewer);
         $sql = '';
         $bindings = [];
@@ -214,7 +216,7 @@ class DiscoveryService
      */
     private function priorityTerms(): array
     {
-        $features = app(\App\Monetization\Features::class);
+        $features = app(Features::class);
         $settings = $this->settings;
         $sql = '';
         $bindings = [];
@@ -281,6 +283,8 @@ class DiscoveryService
             ->whereRaw('NOT EXISTS (SELECT 1 FROM likes mine WHERE mine.liker_id = ? AND mine.liked_id = likes.liker_id)', [$viewer->id])
             ->whereRaw('NOT EXISTS (SELECT 1 FROM matches m WHERE m.user_low_id = least(likes.liker_id, likes.liked_id) AND m.user_high_id = greatest(likes.liker_id, likes.liked_id))')
             ->whereRaw('NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.blocker_id = likes.liker_id AND b.blocked_id = likes.liked_id) OR (b.blocker_id = likes.liked_id AND b.blocked_id = likes.liker_id))')
+            // Someone the viewer reported is never offered to them again (list, count, notifications, l: buttons).
+            ->whereRaw('NOT EXISTS (SELECT 1 FROM reports r WHERE r.reporter_id = ? AND r.reported_user_id = likes.liker_id)', [$viewer->id])
             // Super Likes first, then oldest first.
             ->orderByDesc('is_super')->orderBy('created_at')->orderBy('id');
     }

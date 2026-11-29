@@ -17,6 +17,7 @@ use App\Models\ProfilePhoto;
 use App\Models\Report;
 use App\Models\User;
 use Carbon\CarbonInterface;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -323,10 +324,11 @@ class ModerationService
      * lock, and the caller (e.g. an admin page) must see the result.
      *
      * @template T
+     *
      * @param  callable(): T  $transition
      * @return T
      */
-    private function then(\Illuminate\Database\Eloquent\Model $model, callable $transition): mixed
+    private function then(Model $model, callable $transition): mixed
     {
         $result = $transition();
         if ($model->exists) {

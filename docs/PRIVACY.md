@@ -92,7 +92,7 @@ happen on Telegram: Lovmi does not see, relay or store them, and cannot delete t
 
 ## Security of personal data
 
-See SECURITY.md. In short: encrypted message and 2FA columns, opaque public ids, no personal data
+See SECURITY.md. In short: encrypted 2FA columns, opaque public ids, no personal data
 in logs, role-restricted and audited admin access, admin photo viewing through a server-side proxy.
 
 ---

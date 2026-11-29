@@ -5,21 +5,25 @@ namespace Tests\Feature\Admin;
 use App\Enums\UserStatus;
 use App\Filament\Pages\Monetization\FeatureSwitches;
 use App\Filament\Resources\Members\Pages\ViewMember;
+use App\Filament\Resources\Monetization\AdCampaigns\AdCampaignSaver;
 use App\Filament\Resources\Monetization\AdCampaigns\Pages\CreateAdCampaign;
 use App\Filament\Resources\Monetization\AdCampaigns\Pages\EditAdCampaign;
 use App\Filament\Resources\Monetization\AdCampaigns\Pages\ViewAdCampaign;
 use App\Filament\Resources\Monetization\PaymentEvents\Pages\ListPaymentEvents;
 use App\Filament\Resources\Monetization\Payments\Pages\ViewPayment;
 use App\Filament\Resources\Monetization\Subscriptions\Pages\ViewSubscription;
+use App\Models\AdCampaign;
 use App\Models\AdImpression;
 use App\Models\FinancialAuditLog;
 use App\Models\Payment;
 use App\Models\PaymentEvent;
 use App\Monetization\AdService;
 use App\Monetization\Features;
+use App\Monetization\SubscriptionService;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
 use Livewire\Livewire;
+use Symfony\Component\HttpKernel\Exception\HttpException;
 
 /** Regression tests for the admin findings of review pass 1 (monetisation). */
 class ReviewPass1AdminTest extends MonetizationTestCase
@@ -79,9 +83,9 @@ class ReviewPass1AdminTest extends MonetizationTestCase
             ->set('data.name', 'X')->set('data.kind', 'image')->set('data.text', 'Hello')->set('data.max_per_user_per_day', 1)
             ->set('data.image_path', ['a1b2' => '../.env'])
             ->call('create')->assertHasErrors();
-        $this->assertSame(0, \App\Models\AdCampaign::query()->count());
-        $this->assertFalse(\App\Filament\Resources\Monetization\AdCampaigns\AdCampaignSaver::validImagePath('ads/../../.env'));
-        $this->assertFalse(\App\Filament\Resources\Monetization\AdCampaigns\AdCampaignSaver::validImagePath('secrets/key.png'));
+        $this->assertSame(0, AdCampaign::query()->count());
+        $this->assertFalse(AdCampaignSaver::validImagePath('ads/../../.env'));
+        $this->assertFalse(AdCampaignSaver::validImagePath('secrets/key.png'));
     }
 
     public function test_master_switch_applies_what_was_confirmed_not_the_negation(): void
@@ -224,7 +228,7 @@ class ReviewPass1AdminTest extends MonetizationTestCase
         $subscription = $this->subscription($this->member());
         $subscription->update(['status' => 'revoked', 'current_period_end' => now()]);
 
-        $this->expectException(\Symfony\Component\HttpKernel\Exception\HttpException::class);
-        app(\App\Monetization\SubscriptionService::class)->extend($subscription, 10, $admin);
+        $this->expectException(HttpException::class);
+        app(SubscriptionService::class)->extend($subscription, 10, $admin);
     }
 }

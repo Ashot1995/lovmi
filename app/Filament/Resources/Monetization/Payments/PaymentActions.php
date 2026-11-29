@@ -4,6 +4,7 @@ namespace App\Filament\Resources\Monetization\Payments;
 
 use App\Filament\Support\Access;
 use App\Filament\Support\MonetizationAudit;
+use App\Http\Controllers\Admin\ExportController;
 use App\Models\Payment;
 use App\Monetization\FinancialAudit;
 use App\Monetization\Reconciliation;
@@ -17,7 +18,9 @@ use Filament\Notifications\Notification;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Contracts\HasTable;
 use Illuminate\Database\Eloquent\Builder;
-use Symfony\Component\HttpFoundation\StreamedResponse;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Facades\URL;
+use Illuminate\Support\Str;
 
 class PaymentActions
 {
@@ -62,7 +65,10 @@ class PaymentActions
             });
     }
 
-    /** Streams the filtered table rows as CSV (payments.view). */
+    /**
+     * Writes the filtered table rows as CSV to private storage (constant memory: rows are read in
+     * chunks and written to disk), then sends the browser to a signed download URL (payments.view).
+     */
     public static function export(): Action
     {
         return Action::make('exportCsv')
@@ -71,23 +77,25 @@ class PaymentActions
             ->color('gray')
             ->visible(fn (): bool => Access::can('payments.view'))
             ->authorize(fn (): bool => Access::can('payments.view'))
-            ->action(function (HasTable $livewire): StreamedResponse {
+            ->action(function (HasTable $livewire) {
                 $admin = Access::require('payments.view');
                 /** @var Builder $query */
                 $query = $livewire->getFilteredTableQuery()->reorder()->with(['user:id,public_id', 'product:id,code']);
                 $count = (clone $query)->count();
-                $filename = 'payments-'.now('UTC')->format('Ymd-His').'.csv';
                 app(AuditLogger::class)->log('payments.export', null, ['rows' => $count], $admin->id);
                 app(FinancialAudit::class)->log('payments.export', null, ['rows' => $count], $admin->id);
 
-                return response()->streamDownload(function () use ($query): void {
-                    $out = fopen('php://output', 'w');
-                    fputcsv($out, self::EXPORT_COLUMNS);
-                    foreach ($query->lazyById(500) as $payment) {
-                        fputcsv($out, array_map([self::class, 'cell'], static::exportRow($payment)));
-                    }
-                    fclose($out);
-                }, $filename, ['Content-Type' => 'text/csv; charset=UTF-8']);
+                $file = (string) Str::uuid();
+                $path = ExportController::DIR.'/'.$admin->id.'/'.$file.'.csv';
+                Storage::disk('local')->makeDirectory(dirname($path));
+                $out = fopen(Storage::disk('local')->path($path), 'w');
+                fputcsv($out, self::EXPORT_COLUMNS);
+                foreach ($query->lazyById(500) as $payment) {
+                    fputcsv($out, array_map([self::class, 'cell'], static::exportRow($payment)));
+                }
+                fclose($out);
+
+                return redirect()->to(URL::temporarySignedRoute('admin.exports.download', now()->addMinutes(10), ['file' => $file]));
             });
     }
 

@@ -2,8 +2,10 @@
 
 namespace App\Providers;
 
-use App\Telegram\Router;
-use App\Telegram\UpdateProcessor;
+use App\Services\Metrics;
+use App\Services\Settings;
+use App\Telegram\TelegramClient;
+use Illuminate\Http\Middleware\TrustProxies;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Validation\Rules\Password;
 
@@ -11,9 +13,9 @@ class AppServiceProvider extends ServiceProvider
 {
     public function register(): void
     {
-        $this->app->singleton(\App\Services\Settings::class);
-        $this->app->singleton(\App\Services\Metrics::class);
-        $this->app->singleton(\App\Telegram\TelegramClient::class);
+        $this->app->singleton(Settings::class);
+        $this->app->singleton(Metrics::class);
+        $this->app->singleton(TelegramClient::class);
     }
 
     public function boot(): void
@@ -23,7 +25,7 @@ class AppServiceProvider extends ServiceProvider
 
         // Behind Nginx / a TLS proxy: real client IP (login throttling, audit log) and HTTPS detection.
         if (filled($proxies = config('app.trusted_proxies'))) {
-            \Illuminate\Http\Middleware\TrustProxies::at($proxies === '*' ? '*' : array_map('trim', explode(',', (string) $proxies)));
+            TrustProxies::at($proxies === '*' ? '*' : array_map('trim', explode(',', (string) $proxies)));
         }
     }
 }

@@ -6,28 +6,42 @@ use App\Enums\ModerationStatus;
 use App\Enums\ReportCategory;
 use App\Enums\UserStatus;
 use App\Exceptions\ModerationNotAllowed;
+use App\Jobs\ProcessTelegramUpdate;
+use App\Jobs\SendNotification;
+use App\Models\AccountDeletionRequest;
 use App\Models\AdminUser;
 use App\Models\Appeal;
+use App\Models\BannedIdentity;
 use App\Models\Block;
+use App\Models\City;
 use App\Models\DatingMatch;
 use App\Models\Like;
 use App\Models\Notification;
 use App\Models\Profile;
+use App\Models\ProfileSkip;
+use App\Models\Report;
 use App\Models\TelegramUpdate;
 use App\Models\User;
 use App\Services\AccountDeletionService;
 use App\Services\BlockService;
 use App\Services\DailyLikeAllowance;
 use App\Services\DiscoveryService;
+use App\Services\IdentityHasher;
 use App\Services\LikeService;
 use App\Services\ModerationService;
 use App\Services\ProfileService;
 use App\Services\ReportService;
 use App\Services\Settings;
+use App\Services\UserResolver;
+use App\Telegram\Handlers\InfoHandler;
 use App\Telegram\ProfileCard;
+use App\Telegram\TelegramClient;
 use App\Telegram\UpdateProcessor;
+use Carbon\Carbon;
+use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Queue;
 use Tests\TestCase;
 
@@ -97,7 +111,7 @@ class ReviewRegressionTest extends TestCase
         $this->tap($tg, 'reg:accept');
         $this->assertSame(0, Profile::query()->where('user_id', $reborn->id)->count());
         // Kept for a year, not 90 days.
-        $this->assertTrue(\App\Models\AccountDeletionRequest::query()->first()->purge_after->gt(now()->addDays(300)));
+        $this->assertTrue(AccountDeletionRequest::query()->first()->purge_after->gt(now()->addDays(300)));
     }
 
     // R1-01 Blocks and warnings follow the identity
@@ -154,7 +168,7 @@ class ReviewRegressionTest extends TestCase
     public function test_lifting_a_restriction_restores_the_previous_visibility(): void
     {
         $admin = $this->admin();
-        app(\App\Services\ProfileService::class)->hide($this->anna);
+        app(ProfileService::class)->hide($this->anna);
         app(ModerationService::class)->suspend($this->anna->fresh(), $admin, now()->addDay(), 'x');
         app(ModerationService::class)->ban($this->anna->fresh(), $admin, 'escalated');
         app(ModerationService::class)->restore($this->anna->fresh(), $admin, 'mistake');
@@ -291,7 +305,7 @@ class ReviewRegressionTest extends TestCase
         $user->conversationState->update(['step' => 'location']);
         $this->sendMessagePayload($tg, ['location' => ['latitude' => 64.13, 'longitude' => -21.94]]);
         $this->tap($tg, 'reg:c:AM');
-        $this->tap($tg, 'reg:ct:'.\App\Models\City::query()->where('name_en', 'Gyumri')->value('id'));
+        $this->tap($tg, 'reg:ct:'.City::query()->where('name_en', 'Gyumri')->value('id'));
 
         $profile = $user->profile()->first();
         $this->assertSame([40.79, 43.85], [$profile->latitude, $profile->longitude]);
@@ -323,13 +337,13 @@ class ReviewRegressionTest extends TestCase
         $result = app(UpdateProcessor::class)->sweep();
 
         $this->assertSame(['requeued' => 1, 'abandoned' => 1], $result);
-        Queue::assertPushed(\App\Jobs\ProcessTelegramUpdate::class, 1);
+        Queue::assertPushed(ProcessTelegramUpdate::class, 1);
         $this->assertSame('failed', TelegramUpdate::query()->find(2)->status);
     }
 
     public function test_a_failing_update_gets_an_apology_instead_of_silence(): void
     {
-        $this->app->bind(\App\Telegram\Handlers\InfoHandler::class, fn () => throw new \RuntimeException('boom'));
+        $this->app->bind(InfoHandler::class, fn () => throw new \RuntimeException('boom'));
 
         $this->assertSame('failed', $this->sendText($this->ara, '/help'));
         $this->assertSent('something went wrong', $this->ara);
@@ -338,12 +352,12 @@ class ReviewRegressionTest extends TestCase
     // R1-14 Database errors never put member text into logs
     public function test_query_exception_message_is_not_logged(): void
     {
-        \Illuminate\Support\Facades\Log::spy();
-        $this->app->bind(\App\Telegram\Handlers\InfoHandler::class, fn () => throw new \Illuminate\Database\QueryException('pgsql', 'insert into x values (?)', ['very private bio'], new \PDOException('boom')));
+        Log::spy();
+        $this->app->bind(InfoHandler::class, fn () => throw new QueryException('pgsql', 'insert into x values (?)', ['very private bio'], new \PDOException('boom')));
 
         $this->sendText($this->ara, '/help');
 
-        \Illuminate\Support\Facades\Log::shouldHaveReceived('error')->withArgs(fn ($msg, $ctx) => $msg === 'telegram.update_failed' && ! str_contains(json_encode($ctx), 'private bio'));
+        Log::shouldHaveReceived('error')->withArgs(fn ($msg, $ctx) => $msg === 'telegram.update_failed' && ! str_contains(json_encode($ctx), 'private bio'));
     }
 
     // R1-15 Notification claims are exclusive; the sweeper does not duplicate waiting jobs
@@ -354,12 +368,12 @@ class ReviewRegressionTest extends TestCase
         $id = Notification::query()->value('id');
         DB::table('notifications')->where('id', $id)->update(['status' => 'sending', 'claimed_at' => now()]);
 
-        app()->call([(new \App\Jobs\SendNotification($id))->withFakeQueueInteractions(), 'handle']);
+        app()->call([(new SendNotification($id))->withFakeQueueInteractions(), 'handle']);
         $this->assertSame([], $this->telegramCalls('sendMessage'));
 
         // A dead worker's claim is taken over after 10 minutes.
         $this->travel(11)->minutes();
-        app()->call([(new \App\Jobs\SendNotification($id))->withFakeQueueInteractions(), 'handle']);
+        app()->call([(new SendNotification($id))->withFakeQueueInteractions(), 'handle']);
         $this->assertCount(1, $this->telegramCalls('sendMessage'));
     }
 
@@ -375,7 +389,7 @@ class ReviewRegressionTest extends TestCase
 
         DB::table('notifications')->update(['next_attempt_at' => null]);
         $this->artisan('lovmi:maintain notifications')->assertSuccessful();
-        Queue::assertPushed(\App\Jobs\SendNotification::class, 1);
+        Queue::assertPushed(SendNotification::class, 1);
     }
 
     // R1-17 Stale "Yes, delete" buttons do nothing
@@ -428,7 +442,7 @@ class ReviewRegressionTest extends TestCase
         $this->travel(31)->days();
         $this->artisan('lovmi:maintain prune')->assertSuccessful();
 
-        $user = User::query()->where('identity_hash', app(\App\Services\IdentityHasher::class)->hash(7_300_000_004))->first();
+        $user = User::query()->where('identity_hash', app(IdentityHasher::class)->hash(7_300_000_004))->first();
         $this->assertSame(UserStatus::Deleted, $user->status);
         $this->assertNull($user->telegram_id);
         $this->assertSame(0, Profile::query()->where('user_id', $user->id)->count());
@@ -439,7 +453,7 @@ class ReviewRegressionTest extends TestCase
     {
         $this->assertSame('UTC', DB::selectOne('show timezone')->TimeZone);
         app(DiscoveryService::class)->skip($this->ara, $this->anna);
-        $skipped = \Carbon\Carbon::parse(DB::table('profile_skips')->value('skipped_at'), 'UTC');
+        $skipped = Carbon::parse(DB::table('profile_skips')->value('skipped_at'), 'UTC');
         $this->assertLessThan(60, abs($skipped->diffInSeconds(now())));
     }
 
@@ -507,7 +521,7 @@ class ReviewRegressionTest extends TestCase
         $this->sendText($this->ara, '/search');
         $this->assertStringNotContainsString('km', $this->telegramCalls('sendPhoto')[0][1]['caption']);
 
-        \App\Models\ProfileSkip::query()->delete();
+        ProfileSkip::query()->delete();
         $this->anna->profile->update(['location_source' => 'shared']);
         $this->sendText($this->ara, '/search');
         $this->assertStringContainsString('km', $this->telegramCalls('sendPhoto')[1][1]['caption']);
@@ -571,13 +585,13 @@ class ReviewRegressionTest extends TestCase
 
         // Anna still holds a block and an open report against the first incarnation too.
         DB::table('blocks')->insert(['blocker_id' => $this->anna->id, 'blocked_id' => $this->ara->id, 'created_at' => now()]);
-        \App\Models\Report::query()->create(['public_id' => 'dupreport001', 'reporter_id' => $this->anna->id, 'reported_user_id' => $this->ara->id,
+        Report::query()->create(['public_id' => 'dupreport001', 'reporter_id' => $this->anna->id, 'reported_user_id' => $this->ara->id,
             'category' => 'spam', 'priority' => 20, 'status' => 'pending', 'context' => 'discovery']);
 
         $third = $this->reregister($second);
 
         $this->assertTrue(app(BlockService::class)->existsBetween($this->anna->id, $third->id));
-        $this->assertSame(1, \App\Models\Report::query()->where('reported_user_id', $third->id)->whereIn('status', ['pending', 'in_review'])->count());
+        $this->assertSame(1, Report::query()->where('reported_user_id', $third->id)->whereIn('status', ['pending', 'in_review'])->count());
         $this->assertSame('processed', $this->sendText($tg, '/help'));
     }
 
@@ -594,12 +608,12 @@ class ReviewRegressionTest extends TestCase
 
     public function test_suspension_ending_never_removes_an_identity_ban(): void
     {
-        \App\Models\BannedIdentity::query()->create(['identity_hash' => $this->ara->identity_hash, 'created_at' => now()]);
+        BannedIdentity::query()->create(['identity_hash' => $this->ara->identity_hash, 'created_at' => now()]);
         app(ModerationService::class)->suspend($this->ara, $this->admin(), now()->addHour(), 'x');
         $this->travel(2)->hours();
         app(ModerationService::class)->expireSuspension($this->ara->fresh());
 
-        $this->assertTrue(\App\Models\BannedIdentity::query()->where('identity_hash', $this->ara->identity_hash)->exists());
+        $this->assertTrue(BannedIdentity::query()->where('identity_hash', $this->ara->identity_hash)->exists());
     }
 
     // R2-16 An unexpected error while sending returns the notification to the queue
@@ -608,10 +622,10 @@ class ReviewRegressionTest extends TestCase
         Queue::fake();
         app(LikeService::class)->like($this->ara, $this->anna);
         $id = Notification::query()->value('id');
-        $this->mock(\App\Telegram\TelegramClient::class, fn ($mock) => $mock->shouldReceive('sendMessage')->andThrow(new \RuntimeException('boom')));
+        $this->mock(TelegramClient::class, fn ($mock) => $mock->shouldReceive('sendMessage')->andThrow(new \RuntimeException('boom')));
 
         try {
-            app()->call([(new \App\Jobs\SendNotification($id))->withFakeQueueInteractions(), 'handle']);
+            app()->call([(new SendNotification($id))->withFakeQueueInteractions(), 'handle']);
         } catch (\Throwable) {
         }
 
@@ -627,7 +641,7 @@ class ReviewRegressionTest extends TestCase
         app(Settings::class)->set('likes.daily_limit', 500);
         $this->assertSame(20, app(DailyLikeAllowance::class)->limit());
 
-        $this->expectException(\Illuminate\Database\QueryException::class);
+        $this->expectException(QueryException::class);
         DB::table('daily_like_usage')->insert(['identity_hash' => str_repeat('q', 64), 'usage_date' => now()->toDateString(), 'used' => 0, 'quota' => 21, 'created_at' => now(), 'updated_at' => now()]);
     }
 
@@ -687,12 +701,12 @@ class ReviewRegressionTest extends TestCase
         $old = $this->ara->fresh();
         app(AccountDeletionService::class)->delete($old);
         // The ban of the deleted row commits after the resolver's first check but before carry-over:
-        \App\Models\BannedIdentity::query()->create(['identity_hash' => $old->identity_hash, 'created_at' => now()]);
+        BannedIdentity::query()->create(['identity_hash' => $old->identity_hash, 'created_at' => now()]);
         $new = User::query()->create(['public_id' => 'racerace0001', 'telegram_id' => 7_300_000_099, 'identity_hash' => $old->identity_hash,
             'status' => UserStatus::Registering, 'referral_code' => 'RACE0001']);
 
-        $method = new \ReflectionMethod(\App\Services\UserResolver::class, 'carryOver');
-        $method->invoke(app(\App\Services\UserResolver::class), $new);
+        $method = new \ReflectionMethod(UserResolver::class, 'carryOver');
+        $method->invoke(app(UserResolver::class), $new);
 
         $this->assertSame(UserStatus::Banned, $new->fresh()->status);
     }
@@ -728,7 +742,7 @@ class ReviewRegressionTest extends TestCase
         app(AccountDeletionService::class)->delete($this->ara);
         $this->assertFalse(app(AccountDeletionService::class)->delete($stale));
 
-        $this->assertSame(1, \App\Models\AccountDeletionRequest::query()->count());
+        $this->assertSame(1, AccountDeletionRequest::query()->count());
     }
 
     // ---------------------------------------------------------------- pass 5
@@ -741,7 +755,7 @@ class ReviewRegressionTest extends TestCase
         app(AccountDeletionService::class)->delete($this->ara);
 
         // Simulates the stale read: the resolver's conditional write finds no live row and starts over.
-        $resolver = app(\App\Services\UserResolver::class);
+        $resolver = app(UserResolver::class);
         DB::table('users')->where('id', $stale->id)->update(['last_active_at' => now()->subDays(40)]);
         [$user, $created] = $resolver->resolve(['id' => $telegramId, 'is_bot' => false, 'first_name' => 'T']);
 

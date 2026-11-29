@@ -6,6 +6,7 @@ use App\Enums\UserStatus;
 use App\Models\Block;
 use App\Models\Like;
 use App\Models\Profile;
+use App\Models\ProfilePhoto;
 use App\Models\ProfileSkip;
 use App\Models\User;
 use App\Services\DiscoveryService;
@@ -57,7 +58,7 @@ class DiscoveryTest extends TestCase
     public function test_compatible_candidate_is_shown_with_card_and_buttons(): void
     {
         $anna = $this->woman(['display_name' => 'Anna', 'bio' => 'I enjoy travelling.'], [], []);
-        \App\Models\ProfilePhoto::query()->create(['profile_id' => $anna->profile->id, 'telegram_file_id' => 'f2', 'telegram_file_unique_id' => 'u2', 'position' => 1]);
+        ProfilePhoto::query()->create(['profile_id' => $anna->profile->id, 'telegram_file_id' => 'f2', 'telegram_file_unique_id' => 'u2', 'position' => 1]);
         $anna->profile->update(['photos_count' => 2]);
 
         $this->sendText($this->viewer, '/search');
@@ -242,7 +243,7 @@ class DiscoveryTest extends TestCase
     public function test_more_photos_cannot_be_fetched_for_unavailable_profiles(): void
     {
         $anna = $this->woman([], [], []);
-        \App\Models\ProfilePhoto::query()->create(['profile_id' => $anna->profile->id, 'telegram_file_id' => 'second', 'telegram_file_unique_id' => 'u2', 'position' => 1]);
+        ProfilePhoto::query()->create(['profile_id' => $anna->profile->id, 'telegram_file_id' => 'second', 'telegram_file_unique_id' => 'u2', 'position' => 1]);
 
         $anna->update(['status' => UserStatus::Banned]);
         $this->tap($this->viewer, 'd:photos:'.$anna->public_id);

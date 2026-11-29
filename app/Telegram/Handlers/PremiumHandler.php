@@ -2,7 +2,6 @@
 
 namespace App\Telegram\Handlers;
 
-use App\Services\Eligibility;
 use App\Models\Payment;
 use App\Models\Product;
 use App\Monetization\Balances;
@@ -13,6 +12,8 @@ use App\Monetization\InvoicePayload;
 use App\Monetization\Membership;
 use App\Monetization\OrderService;
 use App\Monetization\SubscriptionService;
+use App\Services\DailyLikeAllowance;
+use App\Services\Eligibility;
 use App\Services\Settings;
 use App\Support\Html;
 use App\Telegram\Context;
@@ -67,7 +68,7 @@ class PremiumHandler
         $rows = [[[$ctx->t('buttons.premium_compare'), 'pm:cmp']]];
         $premiumProduct = $this->catalog->forSale('subscription')->first();
         // A paid subscription keeps its Cancel/Resume button even when complimentary Premium lasts longer.
-        $stars = $hash ? app(\App\Monetization\SubscriptionService::class)->runningStars($hash) : null;
+        $stars = $hash ? app(SubscriptionService::class)->runningStars($hash) : null;
         if ($stars !== null) {
             $rows[] = [$stars->auto_renew ? [$ctx->t('buttons.premium_cancel'), 'pm:cancel'] : [$ctx->t('buttons.premium_resume'), 'pm:resume']];
         } elseif ($premiumProduct && ($current === null || $current->source === 'complimentary')) {
@@ -123,7 +124,7 @@ class PremiumHandler
     private function compare(Context $ctx): void
     {
         $ctx->send($ctx->t('premium.compare', [
-            'limit' => app(\App\Services\DailyLikeAllowance::class)->limit(),
+            'limit' => app(DailyLikeAllowance::class)->limit(),
             'super' => $this->settings->int('premium.daily_super_likes'),
             'boosts' => $this->settings->int('premium.monthly_boost_credits'),
             'who' => $ctx->t('premium.mode_'.$this->features->mode('who_liked_me')),

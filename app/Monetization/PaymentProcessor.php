@@ -7,10 +7,10 @@ use App\Models\Payment;
 use App\Models\PaymentEvent;
 use App\Models\PaymentOrder;
 use App\Models\User;
+use App\Services\IdentityLock;
 use App\Services\Metrics;
 use App\Services\NotificationService;
 use App\Telegram\TelegramClient;
-use App\Services\IdentityLock;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
@@ -114,7 +114,8 @@ class PaymentProcessor
     {
         $charge = (string) ($payment['telegram_payment_charge_id'] ?? '');
         if ($charge === '' || strlen($charge) > 200) {
-            Log::warning('payment.malformed_successful_payment', ['telegram_user_id' => $telegramUserId]);
+            // No Telegram user id in logs (personal data): the charge id length is enough to diagnose.
+            Log::warning('payment.malformed_successful_payment', ['charge_id_length' => strlen($charge)]);
 
             return null;
         }
@@ -160,11 +161,9 @@ class PaymentProcessor
 
     private function processLocked(PaymentEvent $event): string
     {
-        // One lock order for a charge everywhere: its pay: event first, then its refund: event. A refund
-        // processed while the payment is being processed waits instead of deadlocking.
-        if ($event->type === 'refund') {
-            PaymentEvent::query()->where('event_key', 'pay:'.$event->telegram_payment_charge_id)->lockForUpdate()->first();
-        }
+        // One lock per charge, taken first by both the payment and the refund path (an advisory lock
+        // exists even before the pay: row does), so the two can never wait on each other's event rows.
+        DB::select('SELECT pg_advisory_xact_lock(hashtextextended(?, 0))', ['lovmi:charge:'.$event->telegram_payment_charge_id]);
         $event = PaymentEvent::query()->lockForUpdate()->findOrFail($event->id);
         // Settled: processed, refunded from the admin panel, or being refunded right now.
         if (in_array($event->status, ['processed', 'refunded', 'refunding'], true)) {

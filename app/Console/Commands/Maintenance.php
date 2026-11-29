@@ -3,15 +3,21 @@
 namespace App\Console\Commands;
 
 use App\Enums\NotificationType;
+use App\Http\Controllers\Admin\ExportController;
 use App\Jobs\SendNotification;
 use App\Models\User;
+use App\Monetization\PaymentProcessor;
+use App\Monetization\Reconciliation;
+use App\Monetization\SubscriptionService;
 use App\Services\AccountDeletionService;
 use App\Services\DiscoveryService;
 use App\Services\ModerationService;
 use App\Services\NotificationService;
-use App\Services\Settings;
+use App\Telegram\TelegramClient;
+use App\Telegram\UpdateProcessor;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 
 class Maintenance extends Command
 {
@@ -39,6 +45,10 @@ class Maintenance extends Command
         $counts = [
             'telegram_updates' => DB::table('telegram_updates')->where('received_at', '<', now()->subDays($retention['telegram_updates_days']))->delete(),
             'notifications' => DB::table('notifications')->where('created_at', '<', now()->subDays($retention['notifications_days']))->delete(),
+            // Export files are fetched within minutes and deleted when sent; leftovers go after a day.
+            'exports' => collect(Storage::disk('local')->allFiles(ExportController::DIR))
+                ->filter(fn (string $file): bool => Storage::disk('local')->lastModified($file) < now()->subDay()->getTimestamp())
+                ->each(fn (string $file) => Storage::disk('local')->delete($file))->count(),
             'payment_events' => DB::table('payment_events')->whereIn('status', ['processed', 'refunded'])
                 ->where('created_at', '<', now()->subDays($retention['payment_events_days'] ?? 400))->delete(),
             'ad_impressions' => DB::table('ad_impressions')->where('created_at', '<', now()->subDays($retention['notifications_days']))->delete(),
@@ -111,7 +121,7 @@ class Maintenance extends Command
         foreach ($ids as $id) {
             SendNotification::dispatch($id);
         }
-        $updates = app(\App\Telegram\UpdateProcessor::class)->sweep();
+        $updates = app(UpdateProcessor::class)->sweep();
         $this->line('notifications requeued: '.$ids->count().', updates requeued: '.$updates['requeued'].', abandoned: '.$updates['abandoned']);
 
         return self::SUCCESS;
@@ -120,9 +130,9 @@ class Maintenance extends Command
     /** Retries interrupted payment processing, expires subscriptions and old unpaid orders. */
     private function payments(): int
     {
-        $retried = app(\App\Monetization\PaymentProcessor::class)->retryPending();
-        $renewalsStopped = app(\App\Services\AccountDeletionService::class)->retryStoppingRenewals();
-        $expired = app(\App\Monetization\SubscriptionService::class)->expireDue();
+        $retried = app(PaymentProcessor::class)->retryPending();
+        $renewalsStopped = app(AccountDeletionService::class)->retryStoppingRenewals();
+        $expired = app(SubscriptionService::class)->expireDue();
         $orders = DB::table('payment_orders')->where('status', 'created')->where('expires_at', '<', now()->subDay())
             ->update(['status' => 'expired', 'updated_at' => now()]);
         $this->line("payment events retried: {$retried}, subscriptions expired: {$expired}, orders expired: {$orders}, deleted-account renewals retried: {$renewalsStopped}");
@@ -133,12 +143,12 @@ class Maintenance extends Command
     /** Compares Telegram's Star transactions with recorded payments and recovers missed ones. */
     private function reconcile(): int
     {
-        if (! app(\App\Telegram\TelegramClient::class)->isConfigured()) {
+        if (! app(TelegramClient::class)->isConfigured()) {
             $this->warn('Telegram is not configured.');
 
             return self::SUCCESS;
         }
-        $result = app(\App\Monetization\Reconciliation::class)->run();
+        $result = app(Reconciliation::class)->run();
         $this->line(json_encode(['checked' => $result['checked'], 'recovered' => $result['recovered'], 'refunds_seen' => $result['refunds_seen'], 'missing_at_telegram' => count($result['missing_at_telegram'])]));
 
         return self::SUCCESS;

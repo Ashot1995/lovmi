@@ -50,6 +50,7 @@ use Illuminate\Routing\Middleware\SubstituteBindings;
 use Illuminate\Session\Middleware\StartSession;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\View\Middleware\ShareErrorsFromSession;
 use Livewire\Livewire;
 
@@ -118,9 +119,16 @@ class AdminPanelProvider extends PanelProvider
 
         Event::listen(Failed::class, function (Failed $event): void {
             if ($event->guard === 'admin') {
-                // The typed email only (never the password); the account id when it exists.
-                app(AuditLogger::class)->log('admin.login_failed', $event->user instanceof AdminUser ? $event->user : null,
-                    ['email' => mb_substr((string) ($event->credentials['email'] ?? ''), 0, 255)], null);
+                // Unauthenticated traffic must not grow the audit log without bound: at most 30 rows per
+                // minute in total. The typed value is stored only when it is an existing administrator's
+                // email (a password typed into the email field is never stored), otherwise only a hash.
+                if (! RateLimiter::attempt('admin-login-failed-audit', 30, fn () => true, 60)) {
+                    return;
+                }
+                $typed = mb_substr((string) ($event->credentials['email'] ?? ''), 0, 255);
+                $known = $event->user instanceof AdminUser;
+                app(AuditLogger::class)->log('admin.login_failed', $known ? $event->user : null,
+                    $known ? ['email' => $typed] : ['typed_hash' => substr(hash_hmac('sha256', $typed, (string) config('app.key')), 0, 16)], null);
             }
         });
         Event::listen(Logout::class, function (Logout $event): void {

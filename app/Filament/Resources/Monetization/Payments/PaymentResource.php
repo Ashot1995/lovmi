@@ -131,7 +131,7 @@ class PaymentResource extends Resource
                     TextEntry::make('refund.stars')->label('Refunded Stars'),
                     TextEntry::make('refund.source')->label('Source')->formatStateUsing(fn (?string $state): ?string => $state === 'admin' ? 'Administrator' : ($state === 'telegram' ? 'Telegram' : $state)),
                     TextEntry::make('refund_admin')->label('By')->placeholder('—')
-                        ->state(fn (Payment $record): ?string => $record->refund?->admin_user_id ? AdminUser::query()->whereKey($record->refund->admin_user_id)->value('name') : null),
+                        ->state(fn (Payment $record): ?string => static::adminName($record->refund?->admin_user_id)),
                     TextEntry::make('refund.created_at')->label('Recorded at')->dateTime('Y-m-d H:i'),
                     TextEntry::make('refund.reason')->label('Reason')->placeholder('—')->columnSpan(2),
                     TextEntry::make('refund_adjustments')->label('Adjustments (what was taken back)')->fontFamily('mono')->columnSpan(2)
@@ -147,7 +147,7 @@ class PaymentResource extends Resource
                             TextEntry::make('created_at')->dateTime('Y-m-d H:i:s'),
                             TextEntry::make('action')->fontFamily('mono'),
                             TextEntry::make('admin_user_id')->placeholder('System')
-                                ->formatStateUsing(fn (?int $state): ?string => $state ? AdminUser::query()->whereKey($state)->value('name') : null),
+                                ->formatStateUsing(fn (?int $state): ?string => static::adminName($state)),
                             TextEntry::make('metadata')->fontFamily('mono')
                                 ->state(fn (FinancialAuditLog $record): string => json_encode($record->metadata ?? [], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE)),
                         ]),
@@ -161,5 +161,20 @@ class PaymentResource extends Resource
             'index' => ListPayments::route('/'),
             'view' => ViewPayment::route('/{record}'),
         ];
+    }
+
+    /** Administrator name, looked up once per request (audit rows repeat the same few administrators). */
+    public static function adminName(?int $id): ?string
+    {
+        if ($id === null) {
+            return null;
+        }
+        $names = request()->attributes->get('lovmi.admin_names', []);
+        if (! array_key_exists($id, $names)) {
+            $names[$id] = AdminUser::query()->whereKey($id)->value('name');
+            request()->attributes->set('lovmi.admin_names', $names);
+        }
+
+        return $names[$id];
     }
 }

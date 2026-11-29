@@ -4,12 +4,16 @@ namespace Tests\Feature\Bot;
 
 use App\Models\AdminUser;
 use App\Models\Balance;
+use App\Models\DatingMatch;
 use App\Models\Payment;
 use App\Models\PaymentEvent;
 use App\Models\PaymentOrder;
+use App\Models\Refund;
 use App\Models\Subscription;
 use App\Models\User;
 use App\Monetization\Balances;
+use App\Monetization\BoostService;
+use App\Monetization\Catalog;
 use App\Monetization\Features;
 use App\Monetization\InvoicePayload;
 use App\Monetization\Membership;
@@ -17,7 +21,13 @@ use App\Monetization\OrderService;
 use App\Monetization\PaymentProcessor;
 use App\Monetization\Reconciliation;
 use App\Monetization\RefundService;
+use App\Services\AccountDeletionService;
+use App\Services\LikeService;
+use App\Services\MatchService;
+use Illuminate\Database\QueryException;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Queue;
 
 class PaymentsTest extends MonetizationTestCase
 {
@@ -205,7 +215,7 @@ class PaymentsTest extends MonetizationTestCase
         $this->pay($this->member, $this->order($this->member, 'boost_30m'));
 
         $this->assertSame(5, app(Balances::class)->get($this->member->identity_hash, 'super_likes'));
-        $boost = app(\App\Monetization\BoostService::class)->active($this->member);
+        $boost = app(BoostService::class)->active($this->member);
         $this->assertNotNull($boost);
         $this->assertSame(30, $boost->minutes);
     }
@@ -214,7 +224,7 @@ class PaymentsTest extends MonetizationTestCase
     {
         $this->openShop();
         $order = $this->order($this->member, 'premium_monthly');
-        app(\App\Monetization\Catalog::class)->setPrice($this->product('premium_monthly'), 250, null);
+        app(Catalog::class)->setPrice($this->product('premium_monthly'), 250, null);
 
         $this->assertSame(100, $order->fresh()->stars);
         $this->preCheckout($this->member, $order);
@@ -307,14 +317,14 @@ class PaymentsTest extends MonetizationTestCase
     {
         $other = User::factory()->member(['gender' => 'man'])->create();
         $this->premium($this->member, 1);
-        app(\App\Services\LikeService::class)->like($this->member, $other);
-        app(\App\Services\LikeService::class)->like($other, $this->member);
+        app(LikeService::class)->like($this->member, $other);
+        app(LikeService::class)->like($other, $this->member);
 
         $this->travel(2)->days();
         $this->artisan('lovmi:maintain payments')->assertSuccessful();
 
-        $this->assertSame(1, app(\App\Services\MatchService::class)->activeFor($this->member)->count());
-        $this->assertNotNull(app(\App\Services\MatchService::class)->partnerFor($this->member, \App\Models\DatingMatch::query()->first()));
+        $this->assertSame(1, app(MatchService::class)->activeFor($this->member)->count());
+        $this->assertNotNull(app(MatchService::class)->partnerFor($this->member, DatingMatch::query()->first()));
     }
 
     // --- refunds ---------------------------------------------------------------------------------------
@@ -347,7 +357,7 @@ class PaymentsTest extends MonetizationTestCase
         app(RefundService::class)->refund(Payment::query()->firstOrFail(), $this->admin(), 'x');
 
         $this->assertSame(0, app(Balances::class)->get($this->member->identity_hash, 'super_likes'));
-        $this->assertSame(['taken_back' => 3, 'already_used' => 2], \App\Models\Refund::query()->first()->adjustments);
+        $this->assertSame(['taken_back' => 3, 'already_used' => 2], Refund::query()->first()->adjustments);
     }
 
     public function test_failed_telegram_refund_changes_nothing(): void
@@ -371,7 +381,7 @@ class PaymentsTest extends MonetizationTestCase
         $this->refundMessage($this->member, $order, $charge);
         app(RefundService::class)->apply(Payment::query()->first(), 'admin', null, 'duplicate attempt');
 
-        $this->assertSame(1, \App\Models\Refund::query()->count());
+        $this->assertSame(1, Refund::query()->count());
         $this->assertSame(0, app(Balances::class)->get($this->member->identity_hash, 'extra_likes'));
     }
 
@@ -445,7 +455,7 @@ class PaymentsTest extends MonetizationTestCase
     public function test_balances_cannot_go_negative(): void
     {
         $this->assertFalse(app(Balances::class)->debit($this->member->identity_hash, 'super_likes', 1, 'x'));
-        $this->expectException(\Illuminate\Database\QueryException::class);
+        $this->expectException(QueryException::class);
         Balance::query()->create(['identity_hash' => $this->member->identity_hash, 'kind' => 'super_likes', 'amount' => -1]);
     }
 
@@ -453,7 +463,7 @@ class PaymentsTest extends MonetizationTestCase
     {
         $this->openShop();
         $this->pay($this->member, $this->order($this->member, 'extra_likes_10'));
-        $this->expectException(\Illuminate\Database\UniqueConstraintViolationException::class);
+        $this->expectException(UniqueConstraintViolationException::class);
         Payment::query()->create(Payment::query()->first()->replicate()->forceFill(['public_id' => 'dup'])->toArray() + ['telegram_payment_charge_id' => Payment::query()->first()->telegram_payment_charge_id]);
     }
 
@@ -462,7 +472,7 @@ class PaymentsTest extends MonetizationTestCase
         $this->openShop();
         $this->pay($this->member, $this->order($this->member, 'premium_monthly'));
 
-        app(\App\Services\AccountDeletionService::class)->delete($this->member);
+        app(AccountDeletionService::class)->delete($this->member);
 
         $this->assertTrue($this->telegramCalls('editUserStarSubscription')[0][1]['is_canceled']);
         $this->assertFalse(Subscription::query()->first()->auto_renew);
@@ -473,14 +483,14 @@ class PaymentsTest extends MonetizationTestCase
     {
         $this->openShop();
         $order = $this->order($this->member, 'extra_likes_10');
-        \Illuminate\Support\Facades\Queue::fake();
+        Queue::fake();
 
         $this->postJson('/telegram/webhook', ['update_id' => $this->nextUpdateId(), 'pre_checkout_query' => [
             'id' => 'pcq-webhook', 'from' => ['id' => $this->member->telegram_id, 'is_bot' => false, 'first_name' => 'T'],
             'currency' => 'XTR', 'total_amount' => $order->stars, 'invoice_payload' => InvoicePayload::make($order->public_id),
         ]], ['X-Telegram-Bot-Api-Secret-Token' => 'test-secret'])->assertOk();
 
-        \Illuminate\Support\Facades\Queue::assertNothingPushed();
+        Queue::assertNothingPushed();
         $this->assertSame([true, null], $this->lastPreCheckoutAnswer());
     }
 

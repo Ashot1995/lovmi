@@ -20,7 +20,9 @@ app/
   Services/            Business logic. No Telegram types in here.
   Jobs/                ProcessTelegramUpdate (webhook), SendNotification (all outbound notifications)
   Console/Commands/    telegram:poll, telegram:setup, telegram:webhook, lovmi:health, lovmi:maintain,
-                       lovmi:admin:create, lovmi:loadtest
+                       lovmi:admin:create, lovmi:payments, lovmi:loadtest
+  Monetization/        Telegram Stars: orders, payment inbox/processor, subscriptions, refunds, balances,
+                       boosts, undo, ads, reconciliation, feature switches
   Http/                Webhook controller + secret middleware, health endpoint, admin photo proxy
   Filament/, Policies/ Admin panel
   Enums/, Models/      Backed enums mirror the CHECK constraints in the schema
@@ -86,22 +88,24 @@ across a block, ban or deletion (`App\Services\TelegramContact`, `MatchService::
 **8. Admins are a separate population.** `admin_users` with their own guard; members never
 authenticate against the web application at all.
 
-**9. Analytics are counters.** `metric_counters(day, metric, value)` holds aggregates only. The
-dashboard is computed from the operational tables.
+**9. Analytics are counters.** `metric_counters(day, metric, value)` holds aggregates only (written
+by `App\Services\Metrics`, read with SQL when needed). The dashboard is computed from the
+operational tables.
 
-**10. Monetisation is absent, not hidden.** `config/lovmi.php → features` are all `false` and no
-code path reads a price. See MONETIZATION.md.
+**10. Monetisation is switched off until the operator opens it.** Feature switches live in the
+`feature_flags` table (admin → Monetization → Feature switches, or `lovmi:payments`). See MONETIZATION.md.
 
 ## Configuration
 
-`config/lovmi.php` (limits, discovery weights, retention, rate limits, feature flags),
-`config/telegram.php`. Four integers can be overridden at runtime from the admin panel through
-`app_settings` (whitelisted in `App\Services\Settings::EDITABLE`).
+`config/lovmi.php` (limits, discovery weights, retention, rate limits, monetisation defaults),
+`config/telegram.php`. The integers whitelisted in `App\Services\Settings::EDITABLE` can be
+overridden at runtime from the admin panel through `app_settings`; feature switches are in `feature_flags`.
 
 ## Scheduler
 
-`routes/console.php`: suspension expiry (5 min), re-queue of stuck notifications (10 min), retention
-pruning (daily), optional reminders (daily), failed-job pruning. None of them is involved in the
+`routes/console.php`: suspension expiry (5 min), payment retries / subscription expiry / renewal-stop
+retries (5 min), re-queue of stuck notifications (10 min), Star transaction reconciliation (daily
+04:10), retention pruning (daily), optional reminders (daily), failed-job pruning. None of them is involved in the
 like limit; suspension expiry is also applied lazily on the member's next update.
 
 

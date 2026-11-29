@@ -4,6 +4,8 @@ namespace App\Telegram;
 
 use App\Services\ModerationService;
 use App\Telegram\Handlers\AccountHandler;
+use App\Telegram\Handlers\AdHandler;
+use App\Telegram\Handlers\ContactHandler;
 use App\Telegram\Handlers\DiscoveryHandler;
 use App\Telegram\Handlers\InfoHandler;
 use App\Telegram\Handlers\LanguageHandler;
@@ -57,8 +59,8 @@ class Router
         's' => [SettingsHandler::class, true],
         'r' => [SafetyHandler::class, true],
         'pm' => [PremiumHandler::class, true],
-        'tg' => [\App\Telegram\Handlers\ContactHandler::class, true],
-        'ad' => [\App\Telegram\Handlers\AdHandler::class, true],
+        'tg' => [ContactHandler::class, true],
+        'ad' => [AdHandler::class, true],
     ];
 
     /** Commands that never disturb an unfinished conversation. */

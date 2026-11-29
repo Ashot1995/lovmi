@@ -2,8 +2,10 @@
 
 namespace App\Logging;
 
+use Illuminate\Database\QueryException;
 use Illuminate\Log\Logger;
 use Monolog\LogRecord;
+use Throwable;
 
 /** Logging tap: strips bot tokens and other secrets from every record before it is written. */
 class RedactSecrets
@@ -32,6 +34,29 @@ class RedactSecrets
         return $text;
     }
 
+    /**
+     * An exception as loggable data without personal data: a database error keeps its SQL but not the
+     * bound values (which can be member text), and the trace keeps file, line and function only (never
+     * argument values).
+     */
+    public static function describe(Throwable $e, int $depth = 0): array
+    {
+        $message = $e instanceof QueryException
+            ? 'SQLSTATE['.$e->getCode().'] in: '.$e->getSql()
+            : self::scrub($e->getMessage());
+
+        return array_filter([
+            'class' => $e::class,
+            'message' => mb_substr($message, 0, 2000),
+            'file' => $e->getFile().':'.$e->getLine(),
+            'trace' => array_slice(array_map(
+                fn (array $frame): string => ($frame['file'] ?? '?').':'.($frame['line'] ?? '?').' '.($frame['class'] ?? '').($frame['type'] ?? '').($frame['function'] ?? ''),
+                $e->getTrace(),
+            ), 0, 30),
+            'previous' => $e->getPrevious() !== null && $depth < 2 ? self::describe($e->getPrevious(), $depth + 1) : null,
+        ]);
+    }
+
     public static function scrubArray(array $context, int $depth = 0): array
     {
         foreach ($context as $key => $value) {
@@ -39,6 +64,8 @@ class RedactSecrets
                 $context[$key] = '[redacted]';
             } elseif (is_string($value)) {
                 $context[$key] = self::scrub($value);
+            } elseif ($value instanceof Throwable) {
+                $context[$key] = self::describe($value);
             } elseif (is_array($value) && $depth < 4) {
                 $context[$key] = self::scrubArray($value, $depth + 1);
             }

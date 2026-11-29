@@ -4,17 +4,24 @@ namespace Tests\Feature\Bot;
 
 use App\Models\AdCampaign;
 use App\Models\AdImpression;
+use App\Models\Boost;
+use App\Models\DailyLikeUsage;
 use App\Models\Like;
 use App\Models\ProfileSkip;
 use App\Models\User;
+use App\Monetization\AdService;
 use App\Monetization\Balances;
 use App\Monetization\BoostService;
 use App\Monetization\Features;
+use App\Monetization\Membership;
+use App\Monetization\UndoService;
+use App\Services\BlockService;
 use App\Services\DailyLikeAllowance;
 use App\Services\DiscoveryService;
 use App\Services\LikeResult;
 use App\Services\LikeService;
 use App\Services\Settings;
+use App\Telegram\ProfileCard;
 
 class PremiumFeaturesTest extends MonetizationTestCase
 {
@@ -80,7 +87,7 @@ class PremiumFeaturesTest extends MonetizationTestCase
             $this->like($t);
         }
         $this->travel(25)->hours();
-        $this->assertFalse(app(\App\Monetization\Membership::class)->isPremium($this->viewer));
+        $this->assertFalse(app(Membership::class)->isPremium($this->viewer));
         $result = $this->like($targets[3]);
         $this->assertSame('free', $result->source);
         $this->assertFalse($result->unlimited);
@@ -154,16 +161,23 @@ class PremiumFeaturesTest extends MonetizationTestCase
         $this->assertSame(1, app(Balances::class)->get($this->viewer->identity_hash, 'super_likes'));
     }
 
-    public function test_super_like_respects_blocks_and_the_disabled_switch(): void
+    public function test_super_like_respects_blocks_and_the_disabled_switch_keeps_purchased_ones(): void
     {
         [$anna, $nare] = $this->women(2);
         app(Balances::class)->credit($this->viewer->identity_hash, 'super_likes', 2, 'grant');
-        app(\App\Services\BlockService::class)->block($anna, $this->viewer);
+        app(BlockService::class)->block($anna, $this->viewer);
         $this->assertSame(LikeResult::UNAVAILABLE, app(LikeService::class)->superLike($this->viewer, $anna)->status);
 
-        app(Features::class)->set('super_like', 'disabled', null);
-        $this->assertSame(LikeResult::NO_SUPER_LIKES, app(LikeService::class)->superLike($this->viewer, $nare)->status);
         $this->assertSame(2, app(Balances::class)->get($this->viewer->identity_hash, 'super_likes'));
+
+        // Disabled: nothing is included or sold any more, but Super Likes already bought stay usable
+        // (purchase terms §4); with none left, a Super Like is refused.
+        app(Features::class)->set('super_like', 'disabled', null);
+        $this->assertTrue(app(LikeService::class)->superLike($this->viewer, $nare)->created());
+        $this->assertSame(1, app(Balances::class)->get($this->viewer->identity_hash, 'super_likes'));
+        app(Balances::class)->debit($this->viewer->identity_hash, 'super_likes', 1, 'super_like');
+        [$lilit] = $this->women(1);
+        $this->assertSame(LikeResult::NO_SUPER_LIKES, app(LikeService::class)->superLike($this->viewer, $lilit)->status);
     }
 
     // --- undo -----------------------------------------------------------------------------------------
@@ -195,13 +209,13 @@ class PremiumFeaturesTest extends MonetizationTestCase
 
         app(DiscoveryService::class)->skip($this->viewer, $anna, undoable: true);
         $anna->update(['status' => 'banned']);
-        [$status] = app(\App\Monetization\UndoService::class)->undo($this->viewer->fresh());
+        [$status] = app(UndoService::class)->undo($this->viewer->fresh());
         $this->assertSame('unavailable', $status);
 
         app(DiscoveryService::class)->skip($this->viewer, $nare, undoable: true);
-        $this->assertSame('ok', app(\App\Monetization\UndoService::class)->undo($this->viewer->fresh())[0], 'an unavailable target did not use the daily undo');
+        $this->assertSame('ok', app(UndoService::class)->undo($this->viewer->fresh())[0], 'an unavailable target did not use the daily undo');
         app(DiscoveryService::class)->skip($this->viewer, $nare, undoable: true);
-        $this->assertSame('limit', app(\App\Monetization\UndoService::class)->undo($this->viewer->fresh())[0]);
+        $this->assertSame('limit', app(UndoService::class)->undo($this->viewer->fresh())[0]);
     }
 
     public function test_undo_window_expires(): void
@@ -210,7 +224,7 @@ class PremiumFeaturesTest extends MonetizationTestCase
         [$anna] = $this->women(1);
         app(DiscoveryService::class)->skip($this->viewer, $anna, undoable: true);
         $this->travel(2)->hours();
-        $this->assertSame('nothing', app(\App\Monetization\UndoService::class)->undo($this->viewer->fresh())[0]);
+        $this->assertSame('nothing', app(UndoService::class)->undo($this->viewer->fresh())[0]);
     }
 
     // --- boost and priority ---------------------------------------------------------------------------
@@ -226,7 +240,7 @@ class PremiumFeaturesTest extends MonetizationTestCase
         $next = app(DiscoveryService::class)->next($this->viewer->fresh(['profile', 'preferences']));
         $this->assertSame($boosted->id, $next['profile']->user_id);
         app(DiscoveryService::class)->recordImpression($next['profile']);
-        $this->assertSame(1, \App\Models\Boost::query()->first()->impressions);
+        $this->assertSame(1, Boost::query()->first()->impressions);
 
         $this->travel(31)->minutes();
         $this->assertSame($plain->id, app(DiscoveryService::class)->next($this->viewer->fresh(['profile', 'preferences']))['profile']->user_id);
@@ -252,7 +266,7 @@ class PremiumFeaturesTest extends MonetizationTestCase
         $this->assertNotNull(app(BoostService::class)->active($this->viewer));
         $this->tap($this->viewer, 'pm:useboost');
         $this->assertSent('You have no boost credits', $this->viewer);
-        $this->assertSame(1, \App\Models\Boost::query()->count());
+        $this->assertSame(1, Boost::query()->count());
     }
 
     // --- advanced filters -----------------------------------------------------------------------------
@@ -322,7 +336,7 @@ class PremiumFeaturesTest extends MonetizationTestCase
         $this->assertSame('serious', $profile->intention);
         $this->assertSame(['hy'], $profile->languages);
         $this->assertSame(178, $profile->height_cm);
-        $this->assertStringContainsString('🎯', app(\App\Telegram\ProfileCard::class)->caption($profile->load('photos'), 'en'));
+        $this->assertStringContainsString('🎯', app(ProfileCard::class)->caption($profile->load('photos'), 'en'));
     }
 
     // --- who liked me --------------------------------------------------------------------------------
@@ -388,9 +402,9 @@ class PremiumFeaturesTest extends MonetizationTestCase
         $this->assertSame(2, AdImpression::query()->count());
 
         AdImpression::query()->delete();
-        \App\Models\DailyLikeUsage::query()->delete();
+        DailyLikeUsage::query()->delete();
         $this->premium($this->viewer);
-        \App\Models\ProfileSkip::query()->delete();
+        ProfileSkip::query()->delete();
         $this->sendText($this->viewer, '/search');
         for ($i = 1; $i < 6; $i++) {
             $this->tap($this->viewer, 'd:skip:'.$this->viewer->conversationState()->first()->data['candidate']);
@@ -415,7 +429,7 @@ class PremiumFeaturesTest extends MonetizationTestCase
         $this->campaign(['country_code' => 'GE']);
         $this->campaign(['ends_at' => now()->subDay()]);
         $capped = $this->campaign(['max_impressions' => 1]);
-        $service = app(\App\Monetization\AdService::class);
+        $service = app(AdService::class);
 
         $first = $service->serve($this->viewer);
         $this->assertSame($capped->id, $first['campaign']->id);
@@ -433,7 +447,7 @@ class PremiumFeaturesTest extends MonetizationTestCase
     public function test_ad_frequency_cap_and_click_tracking(): void
     {
         $campaign = $this->campaign(['max_per_user_per_day' => 1]);
-        $service = app(\App\Monetization\AdService::class);
+        $service = app(AdService::class);
         $shown = $service->serve($this->viewer);
         $this->assertNull($service->serve($this->viewer));
 

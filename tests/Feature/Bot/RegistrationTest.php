@@ -3,10 +3,18 @@
 namespace Tests\Feature\Bot;
 
 use App\Enums\UserStatus;
+use App\Models\City;
 use App\Models\ConversationState;
 use App\Models\LegalConsent;
+use App\Models\Like;
 use App\Models\Profile;
 use App\Models\User;
+use App\Services\ProfileService;
+use App\Telegram\Handlers\RegistrationFlow;
+use App\Telegram\Router;
+use App\Telegram\UpdateProcessor;
+use Carbon\CarbonImmutable;
+use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -44,7 +52,7 @@ class RegistrationTest extends TestCase
         $this->tap(self::TG, 'reg:i:men');
         $this->sendText(self::TG, '🏙 Choose a city');
         $this->tap(self::TG, 'reg:c:AM');
-        $this->tap(self::TG, 'reg:ct:'.\App\Models\City::query()->where('name_en', 'Yerevan')->value('id'));
+        $this->tap(self::TG, 'reg:ct:'.City::query()->where('name_en', 'Yerevan')->value('id'));
         $this->sendPhoto(self::TG, 'photo-one');
         $this->tap(self::TG, 'reg:pd');
         $this->sendText(self::TG, 'I enjoy travelling, music and meeting new people.');
@@ -174,8 +182,8 @@ class RegistrationTest extends TestCase
 
     public function test_day_before_18th_birthday_is_underage_and_birthday_is_adult(): void
     {
-        $service = app(\App\Services\ProfileService::class);
-        $today = \Carbon\CarbonImmutable::today('UTC');
+        $service = app(ProfileService::class);
+        $today = CarbonImmutable::today('UTC');
 
         $this->assertSame('underage', $service->classifyBirthDate($today->subYears(18)->addDay()));
         $this->assertSame('ok', $service->classifyBirthDate($today->subYears(18)));
@@ -215,7 +223,7 @@ class RegistrationTest extends TestCase
         $this->tap(self::TG, 'reg:i:men');
         $this->sendText(self::TG, '🏙 Choose a city');
         $this->tap(self::TG, 'reg:c:AM');
-        $this->tap(self::TG, 'reg:ct:'.\App\Models\City::query()->value('id'));
+        $this->tap(self::TG, 'reg:ct:'.City::query()->value('id'));
 
         // Finishing without a photo is refused.
         $this->tap(self::TG, 'reg:pd');
@@ -230,7 +238,7 @@ class RegistrationTest extends TestCase
         $this->assertSame(0, $this->user()->profile->photos()->count());
 
         // Publishing is impossible without a photo even by calling the action directly.
-        $this->assertFalse(app(\App\Services\ProfileService::class)->publish($this->user()));
+        $this->assertFalse(app(ProfileService::class)->publish($this->user()));
     }
 
     public function test_at_most_six_photos_and_no_duplicates(): void
@@ -275,7 +283,7 @@ class RegistrationTest extends TestCase
         // "Restart": nothing is kept in memory between updates — every update builds its Context
         // from the database — so dropping all resolved services is equivalent to a new process.
         $this->app->forgetScopedInstances();
-        foreach ([\App\Telegram\UpdateProcessor::class, \App\Telegram\Router::class, \App\Telegram\Handlers\RegistrationFlow::class] as $class) {
+        foreach ([UpdateProcessor::class, Router::class, RegistrationFlow::class] as $class) {
             $this->app->forgetInstance($class);
         }
         $this->sendText(self::TG, '/start');
@@ -354,7 +362,7 @@ class RegistrationTest extends TestCase
         $this->sendText(self::TG, '/search');
         $this->assertSent('Welcome to Lovmi');
         $this->tap(self::TG, 'd:like:whatever');
-        $this->assertSame(0, \App\Models\Like::query()->count());
+        $this->assertSame(0, Like::query()->count());
     }
 
     public function test_birth_date_cannot_be_changed_after_publishing(): void
@@ -363,14 +371,14 @@ class RegistrationTest extends TestCase
         $this->tap(self::TG, 'reg:publish');
         $profile = $this->user()->profile;
 
-        $this->assertFalse(app(\App\Services\ProfileService::class)->setBirthDate($profile, \Carbon\CarbonImmutable::parse('1990-01-01')));
+        $this->assertFalse(app(ProfileService::class)->setBirthDate($profile, CarbonImmutable::parse('1990-01-01')));
         $this->assertSame('1998-03-14', $profile->fresh()->birth_date->toDateString());
     }
 
     public function test_database_rejects_underage_birth_date(): void
     {
         $user = User::factory()->create();
-        $this->expectException(\Illuminate\Database\QueryException::class);
+        $this->expectException(QueryException::class);
         Profile::query()->create(['user_id' => $user->id, 'birth_date' => now()->subYears(17)->toDateString(), 'published_at' => now()]);
     }
 }
