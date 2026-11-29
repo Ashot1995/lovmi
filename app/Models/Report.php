@@ -41,21 +41,25 @@ class Report extends Model
         ];
     }
 
+    /** @return BelongsTo<User, $this> */
     public function reporter(): BelongsTo
     {
         return $this->belongsTo(User::class, 'reporter_id');
     }
 
+    /** @return BelongsTo<User, $this> */
     public function reportedUser(): BelongsTo
     {
         return $this->belongsTo(User::class, 'reported_user_id');
     }
 
+    /** @return BelongsTo<AdminUser, $this> */
     public function assignedAdmin(): BelongsTo
     {
         return $this->belongsTo(AdminUser::class, 'assigned_admin_id');
     }
 
+    /** @return BelongsTo<AdminUser, $this> */
     public function resolvedBy(): BelongsTo
     {
         return $this->belongsTo(AdminUser::class, 'resolved_by_id');

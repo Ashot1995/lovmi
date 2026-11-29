@@ -63,7 +63,7 @@ class SubscriptionActions
                 $admin = Access::require('subscriptions.manage');
                 $record = Subscription::query()->findOrFail($record->id);
                 abort_unless($record->source === 'complimentary' && in_array($record->status, ['active', 'cancelled', 'expired'], true), 409);
-                $days = static::validDays($data['days'] ?? null);
+                $days = self::validDays($data['days'] ?? null);
                 try {
                     app(SubscriptionService::class)->extend($record, $days, $admin);
                 } catch (HttpException) {
@@ -126,7 +126,7 @@ class SubscriptionActions
             ->action(function (User $record, array $data): void {
                 $admin = Access::require('subscriptions.manage');
                 abort_unless($record->identity_hash !== null && in_array($record->status, [UserStatus::Active, UserStatus::Hidden], true), 409);
-                $days = static::validDays($data['days'] ?? null);
+                $days = self::validDays($data['days'] ?? null);
                 $note = filled($data['note'] ?? null) ? (string) $data['note'] : null;
                 $subscription = app(SubscriptionService::class)->grantComplimentary($record, $days, $admin, $note);
                 MonetizationAudit::general('subscription.grant', $subscription, ['user_id' => $record->id, 'days' => $days], $admin->id);

@@ -25,6 +25,7 @@ class Product extends Model
         return ['is_active' => 'boolean'];
     }
 
+    /** @return HasMany<ProductPrice, $this> */
     public function prices(): HasMany
     {
         return $this->hasMany(ProductPrice::class)->orderByDesc('id');

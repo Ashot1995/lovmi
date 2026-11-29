@@ -25,6 +25,7 @@ class Block extends Model
         ];
     }
 
+    /** @return BelongsTo<User, $this> */
     public function blocked(): BelongsTo
     {
         return $this->belongsTo(User::class, 'blocked_id');

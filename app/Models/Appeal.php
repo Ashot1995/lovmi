@@ -30,11 +30,13 @@ class Appeal extends Model
         ];
     }
 
+    /** @return BelongsTo<User, $this> */
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class, 'user_id');
     }
 
+    /** @return BelongsTo<AdminUser, $this> */
     public function reviewedBy(): BelongsTo
     {
         return $this->belongsTo(AdminUser::class, 'reviewed_by_id');

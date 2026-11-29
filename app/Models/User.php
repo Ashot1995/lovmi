@@ -63,36 +63,43 @@ class User extends Model
         ];
     }
 
+    /** @return HasOne<Profile, $this> */
     public function profile(): HasOne
     {
         return $this->hasOne(Profile::class);
     }
 
+    /** @return HasOne<UserPreference, $this> */
     public function preferences(): HasOne
     {
         return $this->hasOne(UserPreference::class);
     }
 
+    /** @return HasOne<NotificationPreference, $this> */
     public function notificationPreferences(): HasOne
     {
         return $this->hasOne(NotificationPreference::class);
     }
 
+    /** @return HasOne<ConversationState, $this> */
     public function conversationState(): HasOne
     {
         return $this->hasOne(ConversationState::class);
     }
 
+    /** @return HasMany<LegalConsent, $this> */
     public function legalConsents(): HasMany
     {
         return $this->hasMany(LegalConsent::class);
     }
 
+    /** @return HasMany<ModerationAction, $this> */
     public function moderationActions(): HasMany
     {
         return $this->hasMany(ModerationAction::class);
     }
 
+    /** @return HasMany<Report, $this> */
     public function reportsAgainst(): HasMany
     {
         return $this->hasMany(Report::class, 'reported_user_id');

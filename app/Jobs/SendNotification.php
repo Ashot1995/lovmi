@@ -214,7 +214,7 @@ class SendNotification implements ShouldQueue
             : $hour >= $prefs->quiet_start || $hour < $prefs->quiet_end;
     }
 
-    /** @return array{0: string, 1: array|null}|null */
+    /** @return array{0: string, 1: array|null, 2?: string|null}|null [text, keyboard, optional photo file id] */
     private function render(Notification $notification, User $user, string $locale, MatchService $matches, DiscoveryService $discovery): ?array
     {
         $payload = $notification->payload ?? [];

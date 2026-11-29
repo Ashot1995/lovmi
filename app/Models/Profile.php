@@ -60,16 +60,19 @@ class Profile extends Model
         ];
     }
 
+    /** @return BelongsTo<User, $this> */
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class);
     }
 
+    /** @return BelongsTo<City, $this> */
     public function city(): BelongsTo
     {
         return $this->belongsTo(City::class);
     }
 
+    /** @return HasMany<ProfilePhoto, $this> */
     public function photos(): HasMany
     {
         return $this->hasMany(ProfilePhoto::class)->orderBy('position')->orderBy('id');

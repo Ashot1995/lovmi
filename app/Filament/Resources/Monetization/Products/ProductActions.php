@@ -22,7 +22,7 @@ class ProductActions
 
     public static function toggleActive(): Action
     {
-        return static::make('toggleActive')
+        return self::make('toggleActive')
             ->label(fn (Product $record): string => $record->is_active ? 'Deactivate' : 'Activate')
             ->icon(fn (Product $record): Heroicon => $record->is_active ? Heroicon::OutlinedPauseCircle : Heroicon::OutlinedPlayCircle)
             ->color(fn (Product $record): string => $record->is_active ? 'gray' : 'success')
@@ -42,7 +42,7 @@ class ProductActions
 
     public static function edit(): Action
     {
-        return static::make('editProduct')
+        return self::make('editProduct')
             ->label('Edit quantity / sort')
             ->icon(Heroicon::OutlinedPencilSquare)
             ->color('gray')
@@ -74,7 +74,7 @@ class ProductActions
 
     public static function changePrice(): Action
     {
-        return static::make('changePrice')
+        return self::make('changePrice')
             ->label('Change price')
             ->icon(Heroicon::OutlinedCurrencyDollar)
             ->color('warning')

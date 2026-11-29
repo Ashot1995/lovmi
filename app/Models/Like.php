@@ -31,6 +31,7 @@ class Like extends Model
         ];
     }
 
+    /** @return BelongsTo<User, $this> */
     public function liker(): BelongsTo
     {
         return $this->belongsTo(User::class, 'liker_id');

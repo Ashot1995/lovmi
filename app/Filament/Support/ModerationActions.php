@@ -43,35 +43,35 @@ class ModerationActions
 
     public static function note(): Action
     {
-        return static::make('note', 'Add note', ['users.note'], 'gray', Heroicon::OutlinedPencilSquare)
+        return self::make('note', 'Add note', ['users.note'], 'gray', Heroicon::OutlinedPencilSquare)
             ->modalDescription('Internal note. The member is not notified.')
             ->schema([static::reason('Note')])
             ->action(function (Model $record, array $data): void {
                 $admin = Access::require('users.note');
                 app(ModerationService::class)->note(static::member($record), $admin, $data['reason']);
-                static::done('Note added.');
+                self::done('Note added.');
             });
     }
 
     public static function warn(): Action
     {
-        return static::make('warn', 'Warn', ['users.warn'], 'warning', Heroicon::OutlinedExclamationTriangle)
-            ->visible(fn (Model $record): bool => static::allowed($record, ['users.warn']) && static::member($record)?->status !== UserStatus::Deleted)
+        return self::make('warn', 'Warn', ['users.warn'], 'warning', Heroicon::OutlinedExclamationTriangle)
+            ->visible(fn (Model $record): bool => self::allowed($record, ['users.warn']) && static::member($record)?->status !== UserStatus::Deleted)
             ->modalDescription('The member receives the warning and the reason.')
             ->schema([static::reason()])
             ->action(function (Model $record, array $data): void {
-                $admin = Access::require(...static::permissions($record, ['users.warn']));
-                $report = static::report($record);
+                $admin = Access::require(...self::permissions($record, ['users.warn']));
+                $report = self::report($record);
                 app(ModerationService::class)->warn(static::member($record), $admin, $data['reason'], $report);
-                static::resolve($report, 'Member warned.');
-                static::done('Member warned.');
+                self::resolve($report, 'Member warned.');
+                self::done('Member warned.');
             });
     }
 
     public static function suspend(): Action
     {
-        return static::make('suspend', 'Suspend', ['users.suspend'], 'warning', Heroicon::OutlinedPauseCircle)
-            ->visible(fn (Model $record): bool => static::allowed($record, ['users.suspend'])
+        return self::make('suspend', 'Suspend', ['users.suspend'], 'warning', Heroicon::OutlinedPauseCircle)
+            ->visible(fn (Model $record): bool => self::allowed($record, ['users.suspend'])
                 && ! in_array(static::member($record)?->status, [UserStatus::Banned, UserStatus::Deleted, null], true))
             ->modalDescription('The member cannot use the bot until the suspension ends and is told why.')
             ->schema([
@@ -80,41 +80,41 @@ class ModerationActions
                 static::reason(),
             ])
             ->action(function (Model $record, array $data): void {
-                $admin = Access::require(...static::permissions($record, ['users.suspend']));
+                $admin = Access::require(...self::permissions($record, ['users.suspend']));
                 $days = (int) $data['days'];
                 abort_unless(isset(self::SUSPEND_DAYS[$days]), 422);
-                $report = static::report($record);
+                $report = self::report($record);
                 $action = app(ModerationService::class)->suspend(static::member($record), $admin, now()->addDays($days), $data['reason'], $report);
                 if ($action === null) {
-                    static::refused('This account cannot be suspended in its current state.');
+                    self::refused('This account cannot be suspended in its current state.');
 
                     return;
                 }
-                static::resolve($report, 'Member suspended.');
-                static::done('Member suspended.');
+                self::resolve($report, 'Member suspended.');
+                self::done('Member suspended.');
             });
     }
 
     public static function ban(): Action
     {
-        return static::make('ban', 'Ban', ['users.ban'], 'danger', Heroicon::OutlinedNoSymbol)
-            ->visible(fn (Model $record): bool => static::allowed($record, ['users.ban'])
+        return self::make('ban', 'Ban', ['users.ban'], 'danger', Heroicon::OutlinedNoSymbol)
+            ->visible(fn (Model $record): bool => self::allowed($record, ['users.ban'])
                 && static::member($record)?->status !== UserStatus::Banned
                 && (static::member($record)?->status !== UserStatus::Deleted || (static::member($record)?->identity_hash !== null
                     && ! BannedIdentity::query()->where('identity_hash', static::member($record)->identity_hash)->exists())))
             ->modalDescription('Permanent. The ban follows the Telegram identity, also for an account that was already deleted.')
             ->schema([static::reason()])
             ->action(function (Model $record, array $data): void {
-                $admin = Access::require(...static::permissions($record, ['users.ban']));
-                $report = static::report($record);
+                $admin = Access::require(...self::permissions($record, ['users.ban']));
+                $report = self::report($record);
                 $action = app(ModerationService::class)->ban(static::member($record), $admin, $data['reason'], $report);
                 if ($action === null) {
-                    static::refused('This account cannot be banned in its current state.');
+                    self::refused('This account cannot be banned in its current state.');
 
                     return;
                 }
-                static::resolve($report, 'Member banned.');
-                static::done('Member banned.');
+                self::resolve($report, 'Member banned.');
+                self::done('Member banned.');
             });
     }
 
@@ -126,7 +126,7 @@ class ModerationActions
      */
     public static function deleteMember(): Action
     {
-        return static::make('deleteMember', 'Delete member', ['members.delete'], 'danger', Heroicon::OutlinedTrash)
+        return self::make('deleteMember', 'Delete member', ['members.delete'], 'danger', Heroicon::OutlinedTrash)
             ->visible(fn (Model $record): bool => Access::can('members.delete') && $record instanceof User && $record->status !== UserStatus::Deleted)
             ->authorize(fn (Model $record): bool => Access::can('members.delete') && $record instanceof User && $record->status !== UserStatus::Deleted)
             ->modalDescription('Permanent and cannot be undone. Erases the profile, photos, likes, matches and Telegram contact, exactly like the member\'s own /delete. '
@@ -147,7 +147,7 @@ class ModerationActions
                 $member = User::query()->findOrFail($record->getKey());
                 if ($member->status === UserStatus::Deleted) {
                     $action->failure();
-                    static::refused('This account is already deleted.');
+                    self::refused('This account is already deleted.');
 
                     return;
                 }
@@ -163,13 +163,13 @@ class ModerationActions
                         : $delete();
                 } catch (LockTimeoutException) {
                     $action->failure();
-                    static::refused('The member is using the bot right now. Nothing was deleted; try again in a minute.');
+                    self::refused('The member is using the bot right now. Nothing was deleted; try again in a minute.');
 
                     return;
                 }
                 if (! $deleted) {
                     $action->failure();
-                    static::refused('This account could not be deleted in its current state.');
+                    self::refused('This account could not be deleted in its current state.');
 
                     return;
                 }
@@ -182,27 +182,27 @@ class ModerationActions
                         // The member blocked the bot or is unreachable: the deletion stands.
                     }
                 }
-                static::done('Member deleted.');
+                self::done('Member deleted.');
             })
             ->successRedirectUrl(fn (): string => MemberResource::getUrl('index'));
     }
 
     public static function restore(): Action
     {
-        return static::make('restore', 'Restore', ['users.restore'], 'success', Heroicon::OutlinedArrowUturnLeft)
+        return self::make('restore', 'Restore', ['users.restore'], 'success', Heroicon::OutlinedArrowUturnLeft)
             ->visible(fn (Model $record): bool => Access::can('users.restore') && (bool) static::member($record)?->isRestricted())
             ->modalDescription('Lifts the suspension or ban and tells the member.')
             ->schema([static::reason()])
             ->action(function (Model $record, array $data): void {
                 $admin = Access::require('users.restore');
                 $action = app(ModerationService::class)->restore(static::member($record), $admin, $data['reason']);
-                $action === null ? static::refused('This account is not restricted.') : static::done('Member restored.');
+                $action === null ? self::refused('This account is not restricted.') : self::done('Member restored.');
             });
     }
 
     public static function liftUnderageLock(): Action
     {
-        return static::make('liftUnderageLock', 'Lift under-18 lock', ['users.restore'], 'warning', Heroicon::OutlinedLockOpen)
+        return self::make('liftUnderageLock', 'Lift under-18 lock', ['users.restore'], 'warning', Heroicon::OutlinedLockOpen)
             ->visible(fn (Model $record): bool => Access::can('users.restore') && static::member($record)?->underage_locked_at !== null
                 && static::member($record)?->status !== UserStatus::Deleted)
             ->modalDescription('Only after the person has credibly shown they are 18 or older. Record how in the reason.')
@@ -210,14 +210,14 @@ class ModerationActions
             ->action(function (Model $record, array $data): void {
                 $admin = Access::require('users.restore');
                 $action = app(ModerationService::class)->liftUnderageLock(static::member($record), $admin, $data['reason']);
-                $action === null ? static::refused('This account is not under-18 locked.') : static::done('Under-18 lock lifted.');
+                $action === null ? self::refused('This account is not under-18 locked.') : self::done('Under-18 lock lifted.');
             });
     }
 
     public static function approveProfile(): Action
     {
-        return static::make('approveProfile', 'Approve profile', ['profiles.review'], 'success', Heroicon::OutlinedCheckCircle)
-            ->visible(fn (Model $record): bool => Access::can('profiles.review') && static::reviewable($record, ModerationStatus::Approved))
+        return self::make('approveProfile', 'Approve profile', ['profiles.review'], 'success', Heroicon::OutlinedCheckCircle)
+            ->visible(fn (Model $record): bool => Access::can('profiles.review') && self::reviewable($record, ModerationStatus::Approved))
             ->modalDescription('The profile becomes visible in discovery.')
             ->action(function (Model $record): void {
                 $admin = Access::require('profiles.review');
@@ -226,18 +226,18 @@ class ModerationActions
                 try {
                     app(ModerationService::class)->approveProfile($profile, $admin);
                 } catch (ModerationNotAllowed $e) {
-                    static::refused($e->getMessage());
+                    self::refused($e->getMessage());
 
                     return;
                 }
-                static::done('Profile approved.');
+                self::done('Profile approved.');
             });
     }
 
     public static function rejectProfile(): Action
     {
-        return static::make('rejectProfile', 'Reject profile', ['profiles.review'], 'danger', Heroicon::OutlinedXCircle)
-            ->visible(fn (Model $record): bool => Access::can('profiles.review') && static::reviewable($record, ModerationStatus::Rejected))
+        return self::make('rejectProfile', 'Reject profile', ['profiles.review'], 'danger', Heroicon::OutlinedXCircle)
+            ->visible(fn (Model $record): bool => Access::can('profiles.review') && self::reviewable($record, ModerationStatus::Rejected))
             ->modalDescription('The profile is hidden from discovery and the member is told why.')
             ->schema([static::reason()])
             ->action(function (Model $record, array $data): void {
@@ -245,18 +245,18 @@ class ModerationActions
                 $profile = static::profile($record);
                 abort_if($profile === null, 404);
                 app(ModerationService::class)->rejectProfile($profile, $admin, $data['reason']);
-                static::done('Profile rejected.');
+                self::done('Profile rejected.');
             });
     }
 
     public static function removePhoto(): Action
     {
-        return static::make('removePhoto', 'Remove photo', ['profiles.review'], 'danger', Heroicon::OutlinedPhoto)
+        return self::make('removePhoto', 'Remove photo', ['profiles.review'], 'danger', Heroicon::OutlinedPhoto)
             ->visible(fn (Model $record): bool => Access::can('profiles.review') && (static::profile($record)?->photos->count() ?? 0) > 1)
             ->modalDescription('The photo is deleted and the member is told why. The only photo cannot be removed — reject the profile instead.')
             ->schema(fn (Model $record): array => [
                 Select::make('photo_id')->label('Photo')->required()->native(false)
-                    ->options(static::photoOptions($record)),
+                    ->options(self::photoOptions($record)),
                 static::reason(),
             ])
             ->action(function (Model $record, array $data): void {
@@ -267,7 +267,7 @@ class ModerationActions
                 try {
                     app(ModerationService::class)->removePhoto($photo, $admin, $data['reason']);
                 } catch (ModerationNotAllowed $e) {
-                    static::refused($e->getMessage());
+                    self::refused($e->getMessage());
 
                     return;
                 }
@@ -277,7 +277,7 @@ class ModerationActions
                 if ($record instanceof User) {
                     $record->unsetRelation('profile');
                 }
-                static::done('Photo removed.');
+                self::done('Photo removed.');
             });
     }
 
@@ -329,7 +329,7 @@ class ModerationActions
             return false;
         }
 
-        foreach (static::permissions($record, $permissions) as $permission) {
+        foreach (self::permissions($record, $permissions) as $permission) {
             if (! Access::can($permission)) {
                 return false;
             }
@@ -369,8 +369,8 @@ class ModerationActions
             ->icon($icon)
             ->requiresConfirmation()
             ->modalHeading($label)
-            ->visible(fn (Model $record): bool => static::allowed($record, $permissions))
-            ->authorize(fn (Model $record): bool => static::allowed($record, $permissions));
+            ->visible(fn (Model $record): bool => self::allowed($record, $permissions))
+            ->authorize(fn (Model $record): bool => self::allowed($record, $permissions));
     }
 
     private static function done(string $message): void

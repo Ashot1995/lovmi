@@ -38,21 +38,25 @@ class Payment extends Model
         return ['is_recurring' => 'boolean', 'is_first_recurring' => 'boolean', 'paid_at' => 'datetime', 'refunded_at' => 'datetime'];
     }
 
+    /** @return BelongsTo<PaymentOrder, $this> */
     public function order(): BelongsTo
     {
         return $this->belongsTo(PaymentOrder::class, 'order_id');
     }
 
+    /** @return BelongsTo<User, $this> */
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class);
     }
 
+    /** @return BelongsTo<Product, $this> */
     public function product(): BelongsTo
     {
         return $this->belongsTo(Product::class);
     }
 
+    /** @return HasOne<Refund, $this> */
     public function refund(): HasOne
     {
         return $this->hasOne(Refund::class);

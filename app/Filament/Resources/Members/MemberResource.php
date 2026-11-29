@@ -161,11 +161,11 @@ class MemberResource extends Resource
                 ->columns(4)
                 ->schema([
                     TextEntry::make('premium_status')->label('Premium')->badge()
-                        ->state(fn (User $record): string => ($current = static::premium($record)) === null ? 'No'
+                        ->state(fn (User $record): string => ($current = self::premium($record)) === null ? 'No'
                             : ($current->source === 'complimentary' ? 'Yes (complimentary)' : ($current->status === 'cancelled' ? 'Yes (renewal cancelled)' : 'Yes (Stars)')))
                         ->color(fn (string $state): string => $state === 'No' ? 'gray' : 'success'),
                     TextEntry::make('premium_until')->label('Current period ends')->placeholder('—')
-                        ->state(fn (User $record): ?string => ($end = static::premium($record)?->current_period_end) === null
+                        ->state(fn (User $record): ?string => ($end = self::premium($record)?->current_period_end) === null
                             ? null : $end->copy()->utc()->format('Y-m-d H:i').' UTC'),
                     TextEntry::make('balance_extra_likes')->label('Additional likes')
                         ->state(fn (User $record): int => app(Balances::class)->get($record->identity_hash, 'extra_likes')),
@@ -192,12 +192,12 @@ class MemberResource extends Resource
             Section::make('Moderation history')
                 ->visible(fn (): bool => Access::canAny('moderation.history', 'users.note'))
                 ->schema([
-                    static::actionsEntry('history', 'No moderation actions', false),
+                    self::actionsEntry('history', 'No moderation actions', false),
                 ]),
             Section::make('Notes')
                 ->visible(fn (): bool => Access::canAny('moderation.history', 'users.note'))
                 ->schema([
-                    static::actionsEntry('notes', 'No notes', true),
+                    self::actionsEntry('notes', 'No notes', true),
                 ]),
         ]);
     }

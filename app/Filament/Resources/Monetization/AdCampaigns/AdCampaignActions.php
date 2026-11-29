@@ -45,7 +45,7 @@ class AdCampaignActions
 
     public static function submit(): Action
     {
-        return static::transition('submit', 'Submit for review', 'ads.manage', ['draft', 'rejected'], 'pending',
+        return self::transition('submit', 'Submit for review', 'ads.manage', ['draft', 'rejected'], 'pending',
             'info', Heroicon::OutlinedPaperAirplane,
             'The campaign is sent to a reviewer. It is not shown to anyone until it is approved.',
             fn (): array => ['reviewed_by_id' => null, 'reviewed_at' => null]);
@@ -53,7 +53,7 @@ class AdCampaignActions
 
     public static function approve(): Action
     {
-        return static::transition('approve', 'Approve', 'ads.review', ['pending'], 'approved',
+        return self::transition('approve', 'Approve', 'ads.review', ['pending'], 'approved',
             'success', Heroicon::OutlinedCheckCircle,
             fn (AdCampaign $record): string => 'The campaign goes live inside its date window and targeting. You approve exactly this version (v'
                 .$record->content_version.'). Advertiser: '.($record->advertiser ?: '—').' · Link: '.($record->url ?: '—')
@@ -67,7 +67,7 @@ class AdCampaignActions
 
     public static function reject(): Action
     {
-        return static::transition('reject', 'Reject', 'ads.review', ['pending'], 'rejected',
+        return self::transition('reject', 'Reject', 'ads.review', ['pending'], 'rejected',
             'danger', Heroicon::OutlinedXCircle,
             'The campaign goes back to its author with your note. It can be edited and submitted again.',
             fn (AdminUser $admin, array $data): array => ['reviewed_by_id' => $admin->id, 'reviewed_at' => now(), 'review_note' => mb_substr(trim((string) $data['note']), 0, 500)],
@@ -78,19 +78,19 @@ class AdCampaignActions
 
     public static function pause(): Action
     {
-        return static::transition('pause', 'Pause', 'ads.manage', ['approved'], 'paused',
+        return self::transition('pause', 'Pause', 'ads.manage', ['approved'], 'paused',
             'warning', Heroicon::OutlinedPauseCircle, 'The campaign stops being shown until it is resumed.');
     }
 
     public static function resume(): Action
     {
-        return static::transition('resume', 'Resume', 'ads.manage', ['paused'], 'approved',
+        return self::transition('resume', 'Resume', 'ads.manage', ['paused'], 'approved',
             'success', Heroicon::OutlinedPlayCircle, 'The approved campaign is shown again (inside its date window and limits).');
     }
 
     public static function end(): Action
     {
-        return static::transition('end', 'End campaign', 'ads.manage', ['draft', 'pending', 'approved', 'rejected', 'paused'], 'ended',
+        return self::transition('end', 'End campaign', 'ads.manage', ['draft', 'pending', 'approved', 'rejected', 'paused'], 'ended',
             'gray', Heroicon::OutlinedStopCircle, 'Final: the campaign is never shown again and can no longer be edited. Its statistics are kept.');
     }
 

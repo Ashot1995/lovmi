@@ -108,8 +108,8 @@ class AppealResource extends Resource
     public static function decisionActions(): array
     {
         return [
-            static::decide('accept', 'Accept', true, 'success', Heroicon::OutlinedCheckCircle),
-            static::decide('reject', 'Reject', false, 'danger', Heroicon::OutlinedXCircle),
+            self::decide('accept', 'Accept', true, 'success', Heroicon::OutlinedCheckCircle),
+            self::decide('reject', 'Reject', false, 'danger', Heroicon::OutlinedXCircle),
         ];
     }
 

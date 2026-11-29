@@ -22,6 +22,7 @@ class ProfilePhoto extends Model
 {
     protected $guarded = ['id'];
 
+    /** @return BelongsTo<Profile, $this> */
     public function profile(): BelongsTo
     {
         return $this->belongsTo(Profile::class, 'profile_id');

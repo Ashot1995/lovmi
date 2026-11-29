@@ -20,9 +20,9 @@ class ReportActions
     public static function all(): array
     {
         return [
-            static::assign(),
-            static::close('resolve', 'Resolve', ReportStatus::Resolved, 'success', Heroicon::OutlinedCheckCircle),
-            static::close('dismiss', 'Dismiss', ReportStatus::Dismissed, 'gray', Heroicon::OutlinedXCircle),
+            self::assign(),
+            self::close('resolve', 'Resolve', ReportStatus::Resolved, 'success', Heroicon::OutlinedCheckCircle),
+            self::close('dismiss', 'Dismiss', ReportStatus::Dismissed, 'gray', Heroicon::OutlinedXCircle),
             ActionGroup::make([
                 ModerationActions::warn(),
                 ModerationActions::suspend(),

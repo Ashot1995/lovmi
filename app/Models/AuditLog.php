@@ -30,6 +30,7 @@ class AuditLog extends Model
         ];
     }
 
+    /** @return BelongsTo<AdminUser, $this> */
     public function admin(): BelongsTo
     {
         return $this->belongsTo(AdminUser::class, 'admin_user_id');

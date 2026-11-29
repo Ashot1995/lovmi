@@ -18,7 +18,7 @@ use SensitiveParameter;
  * @property string $email
  * @property string $password
  * @property string|null $app_authentication_secret
- * @property string|null $app_authentication_recovery_codes
+ * @property array<int, string>|null $app_authentication_recovery_codes
  * @property bool $is_active
  * @property Carbon|null $last_login_at
  * @property string|null $remember_token
@@ -47,6 +47,7 @@ class AdminUser extends Authenticatable implements FilamentUser, HasAppAuthentic
         ];
     }
 
+    /** @return BelongsToMany<Role, $this> */
     public function roles(): BelongsToMany
     {
         return $this->belongsToMany(Role::class, 'admin_user_role');

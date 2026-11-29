@@ -33,6 +33,7 @@ class Subscription extends Model
         return ['auto_renew' => 'boolean', 'started_at' => 'datetime', 'current_period_end' => 'datetime', 'cancelled_at' => 'datetime', 'ended_at' => 'datetime'];
     }
 
+    /** @return BelongsTo<User, $this> */
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class);

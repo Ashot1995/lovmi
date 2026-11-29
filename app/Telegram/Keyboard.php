@@ -5,7 +5,7 @@ namespace App\Telegram;
 class Keyboard
 {
     /**
-     * @param  list<list<array{0: string, 1: string}>>  $rows  rows of [label, callback_data]
+     * @param  array<int, array<int, array{0: string, 1: string}|array{text: string, url: string}>|null>  $rows  rows of [label, callback_data] or link buttons; empty rows are dropped
      */
     public static function inline(array $rows): array
     {
