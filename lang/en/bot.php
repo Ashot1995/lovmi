@@ -403,6 +403,7 @@ return [
         'nothing' => 'There is no recent skip to undo.',
         'limit' => 'You have used all undos for today.',
         'unavailable' => 'That profile is no longer available.',
+        'disabled' => 'Undo is not available right now.',
         'not_allowed' => 'Undo is a Premium feature.',
         'premium_only' => 'Undo the last skip with Premium. See /premium.',
     ],

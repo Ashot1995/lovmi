@@ -120,9 +120,12 @@ class LikesHandler
 
             return;
         }
-        // The list is the only way to reach these profiles: the same access rule applies to every button.
-        if ($this->access($ctx) !== 'full') {
-            $ctx->answer($ctx->t('received.premium_only'), true);
+        // The list is the only way to reach these profiles: the same access rule applies to every button
+        // that shows or answers a liker. Block and Report stay possible on an old card (safety is never
+        // behind a paywall); they still require a pending like below.
+        $access = $this->access($ctx);
+        if ($access !== 'full' && ! in_array($action, ['block', 'report'], true)) {
+            $ctx->answer($ctx->t($access === 'disabled' ? 'received.disabled' : 'received.premium_only'), true);
             $ctx->removeButtons();
 
             return;

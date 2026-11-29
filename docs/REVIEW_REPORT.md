@@ -305,6 +305,8 @@ no advisories; Pint: 61 files with style violations; no static analyser installe
 |---|---|---|---|---|---|---|
 | 1 | 5 (security · payments · flows/privacy · dead code · performance/admin) | 23 | 22 | 1 | 433 tests ✔, Pint ✔, audit ✔, migrations up/down ✔ | 5 + 23 = **28** |
 | 2 | 3 (security+payments · flows+privacy · admin/performance/cleanup) | 13 | 13 | 0 | 440 tests ✔, Pint ✔, audit ✔ | 28 + 13 = **41** |
+| 3 | 2 (backend+payments · bot+admin) | 7 | 7 | 0 | 447 tests ✔, Pint ✔, audit ✔ | 41 + 7 = **48** |
+| 4 | 2 (backend/payments/concurrency · bot flows/admin) | 5 | 5 | 0 | 452 tests ✔, Pint ✔, audit ✔ | 48 + 5 = **53** |
 
 ## Round 3, pass 1 (23)
 
@@ -361,3 +363,34 @@ welcome view and the unused Vite/npm scaffolding (`package.json`, `vite.config.j
 **Kept for compatibility:** `NotificationType::MessageReceived/ContactShared` (stored rows still load),
 `notification_preferences.messages` column (dropping needs a migration; can follow after the 30-day
 notification retention), all historical migrations, `/up` health route (may be used by external monitoring).
+
+## Round 3, pass 3 (7, all low)
+
+- Contact re-check could write a Telegram username back onto an account deleted meanwhile (writes now
+  conditional on the same live account).
+- Complimentary Premium revoke at deletion ran after the transaction, unaudited, and could lose to a
+  concurrent grant (now inside the deletion transaction, financial-audited; grants lock and re-check the member).
+- Premium-only "who liked me" offered an upgrade to members who could not open the list (gate first).
+- A city filter from a previous country made discovery permanently empty (ignored outside the viewer's country).
+- A refused "Delete member" still redirected to the member list (action marked failed).
+- "Extend" was offered where the server refuses it and failed with a raw 409 (visibility aligned, refusal shown).
+- Like / Super Like notifications offered a dead "who liked me" button when that feature is disabled.
+
+Test-only helpers kept on purpose (used by tests as fixtures/inspection, no production caller):
+`DailyLikeAllowance::used()/todayRow()`, `BoostService::active()`, `Features::flush()`, `App\Models\ProfileSkip`.
+
+## Round 3, pass 4 (5, all low)
+
+- Admin "Extend" racing an account deletion could leave complimentary Premium on the deleted identity
+  (extend now locks the member before the subscription: users → subscriptions, like deletion and grants).
+- A stale Undo button advertised Premium when Undo is switched off (new `disabled` status, neutral text en/ru/hy).
+- Old "who liked me" card buttons said "Premium feature" when the feature is switched off.
+- Block and Report on an old liker card were refused after losing list access (safety never behind a paywall).
+- Caching an ad image's Telegram file id could restore the old image after an edit (conditional update).
+
+## Status of round 3
+
+**The counter is 53, not 0.** Under the 5 + 1 rule, 53 consecutive clean passes would still be needed;
+four passes were run. Findings per pass: 23 → 13 → 7 → 5; severity: pass 1 low (security) to low/medium
+(functional), passes 3–4 low only (timing windows and misleading texts). No critical, high or medium
+security finding was confirmed in any pass. The project must not be described as "fully reviewed".

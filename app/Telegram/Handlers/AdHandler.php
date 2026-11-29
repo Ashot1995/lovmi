@@ -35,7 +35,9 @@ class AdHandler
                     'reply_markup' => $markup ? json_encode($markup) : null], 30, ['photo' => ['contents' => Storage::disk('local')->get($campaign->image_path), 'filename' => basename($campaign->image_path)]]);
                 $sizes = $sent['photo'] ?? [];
                 if (is_array($sizes) && $sizes !== []) {
-                    $campaign->forceFill(['image_file_id' => end($sizes)['file_id'] ?? null])->save();
+                    // Only if the campaign still has the image that was uploaded (an admin may have replaced it meanwhile).
+                    AdCampaign::query()->whereKey($campaign->id)->where('image_path', $campaign->image_path)->whereNull('image_file_id')
+                        ->update(['image_file_id' => end($sizes)['file_id'] ?? null, 'updated_at' => now()]);
                 }
 
                 return;

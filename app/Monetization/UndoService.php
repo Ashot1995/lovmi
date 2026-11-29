@@ -33,10 +33,14 @@ class UndoService
     }
 
     /**
-     * @return array{0: string, 1: User|null} status: ok, not_allowed, nothing, limit, unavailable
+     * @return array{0: string, 1: User|null} status: ok, disabled, not_allowed, nothing, limit, unavailable
      */
     public function undo(User $viewer): array
     {
+        // Switched off for everyone: not a Premium upsell.
+        if ($this->features->mode('undo_skip') === 'disabled') {
+            return ['disabled', null];
+        }
         if (! $this->features->includedFor('undo_skip', $viewer)) {
             return ['not_allowed', null];
         }

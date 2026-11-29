@@ -223,11 +223,13 @@ class SubscriptionService
     public function extend(Subscription $subscription, int $days, AdminUser $admin): void
     {
         DB::transaction(function () use ($subscription, $days, $admin) {
+            // Lock order users → subscriptions, as in account deletion and grants: the member row is locked
+            // first, so a deletion either finishes before (and the checks below refuse) or waits for this.
+            $member = $subscription->user_id ? User::query()->lock('for no key update')->find($subscription->user_id) : null;
             $subscription = Subscription::query()->lockForUpdate()->findOrFail($subscription->id);
             // Re-checked under the lock: a revoke may have committed in the meantime.
             abort_unless($subscription->source === 'complimentary' && in_array($subscription->status, ['active', 'cancelled', 'expired'], true), 409);
             // The same member checks as a grant: a live identity, an active or hidden account.
-            $member = $subscription->user_id ? User::query()->find($subscription->user_id) : null;
             abort_unless($member !== null && $member->identity_hash === $subscription->identity_hash
                 && in_array($member->status, [UserStatus::Active, UserStatus::Hidden], true), 409);
             $base = $subscription->current_period_end->isFuture() ? $subscription->current_period_end : now();

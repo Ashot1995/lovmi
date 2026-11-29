@@ -89,4 +89,19 @@ class AuditPass3Test extends MonetizationTestCase
         $this->assertNotSent('liked you', $member);
         $this->assertStringNotContainsString('menu:likes', json_encode($this->telegramCalls('sendMessage')));
     }
+
+    public function test_expired_complimentary_premium_of_a_deleted_account_cannot_be_extended(): void
+    {
+        $member = User::factory()->member()->create();
+        $subscription = $this->premium($member, 1);
+        $subscription->update(['status' => 'expired', 'current_period_end' => now()->subDay()]);
+        app(AccountDeletionService::class)->delete($member);
+
+        try {
+            app(SubscriptionService::class)->extend($subscription, 30, AdminUser::factory()->create());
+            $this->fail('extend should have been refused');
+        } catch (HttpException) {
+        }
+        $this->assertSame('expired', $subscription->fresh()->status);
+    }
 }
