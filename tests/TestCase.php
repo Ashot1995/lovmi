@@ -16,6 +16,18 @@ abstract class TestCase extends BaseTestCase
     private static int $messageId = 500;
 
     /** Fakes the Bot API. No test ever talks to Telegram. */
+    /**
+     * "My matches" and "Who liked me" are Premium sections by default. Tests about what happens inside those
+     * sections (rendering, contact privacy, link fallback) open them for everyone; the paywall itself is
+     * tested in tests/Feature/Bot/PremiumSectionsTest.php.
+     */
+    protected function openPremiumSections(): void
+    {
+        $features = app(\App\Monetization\Features::class);
+        $features->set('my_matches', 'everyone', null);
+        $features->set('who_liked_me', 'everyone', null);
+    }
+
     protected function fakeTelegram(array $overrides = []): void
     {
         // A fresh factory each time: stubs registered earlier would otherwise win.

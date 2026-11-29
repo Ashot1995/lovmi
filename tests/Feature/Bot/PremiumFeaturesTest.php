@@ -348,7 +348,7 @@ class PremiumFeaturesTest extends MonetizationTestCase
         app(Features::class)->set('who_liked_me', 'premium', null);
 
         $this->sendText($this->viewer, '/likes');
-        $this->assertSent('1 people liked you', $this->viewer);
+        $this->assertSent('People waiting for your answer: <b>1</b>', $this->viewer);
         $this->assertCount(0, $this->telegramCalls('sendPhoto'));
         $this->tap($this->viewer, 'l:like:'.$anna->public_id);
         $this->tap($this->viewer, 'l:photos:'.$anna->public_id);
@@ -359,13 +359,14 @@ class PremiumFeaturesTest extends MonetizationTestCase
         $this->assertCount(1, $this->telegramCalls('sendPhoto'));
     }
 
-    public function test_who_liked_me_disabled_and_default_free(): void
+    public function test_who_liked_me_disabled_and_premium_by_default(): void
     {
         [$anna] = $this->women(1);
         $this->like($this->viewer, $anna);
 
         $this->sendText($this->viewer, '/likes');
-        $this->assertCount(1, $this->telegramCalls('sendPhoto'), 'free for everyone by default');
+        $this->assertCount(0, $this->telegramCalls('sendPhoto'), 'Premium-only by default');
+        $this->assertSent('Who liked you', $this->viewer);
 
         app(Features::class)->set('who_liked_me', 'disabled', null);
         $this->sendText($this->viewer, '/likes');

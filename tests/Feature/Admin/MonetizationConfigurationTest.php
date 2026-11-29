@@ -91,20 +91,20 @@ class MonetizationConfigurationTest extends MonetizationTestCase
         $features = app(Features::class);
 
         Livewire::test(FeatureSwitches::class)
-            ->assertSchemaStateSet(['boost' => 'purchase', 'who_liked_me' => 'everyone'], 'form')
+            ->assertSchemaStateSet(['boost' => 'purchase', 'who_liked_me' => 'premium'], 'form')
             ->fillForm(['boost' => 'premium'])->call('save')->assertHasFormErrors(['boost'])
             ->fillForm(['boost' => 'purchase', 'super_like' => 'everyone'])->call('save')->assertHasFormErrors(['super_like']);
         $this->assertSame('purchase', $features->mode('boost'));
         $this->assertSame(0, AuditLog::query()->where('action', 'feature.set')->count());
 
         Livewire::test(FeatureSwitches::class)
-            ->fillForm(['who_liked_me' => 'premium', 'super_like' => 'premium'])->call('save')->assertHasNoFormErrors();
+            ->fillForm(['who_liked_me' => 'everyone', 'super_like' => 'premium'])->call('save')->assertHasNoFormErrors();
         $features->flush();
-        $this->assertSame('premium', $features->mode('who_liked_me'));
+        $this->assertSame('everyone', $features->mode('who_liked_me'));
         $this->assertSame('premium', $features->mode('super_like'));
         $log = AuditLog::query()->where('action', 'feature.set')->where('metadata->key', 'who_liked_me')->sole();
         $this->assertSame($admin->id, $log->admin_user_id);
-        $this->assertEquals(['key' => 'who_liked_me', 'from' => 'everyone', 'to' => 'premium'], $log->metadata);
+        $this->assertEquals(['key' => 'who_liked_me', 'from' => 'premium', 'to' => 'everyone'], $log->metadata);
         $this->assertTrue(FinancialAuditLog::query()->where('action', 'feature.set')->where('admin_user_id', $admin->id)->exists());
         // The master switches are not part of the bulk form.
         $this->assertSame('disabled', $features->mode('payments'));

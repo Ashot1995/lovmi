@@ -72,6 +72,7 @@ class ReviewPass2Test extends MonetizationTestCase
 
     public function test_refused_profile_link_is_never_sent_again(): void
     {
+        $this->openPremiumSections();
         $ara = User::factory()->member(['gender' => 'man'])->create(['telegram_username' => 'ara_x']);
         $anna = User::factory()->member()->create(['telegram_username' => null, 'contact_method' => 'link', 'contact_checked_at' => now()]);
         app(LikeService::class)->like($ara, $anna);

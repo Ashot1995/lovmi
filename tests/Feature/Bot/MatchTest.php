@@ -30,6 +30,7 @@ class MatchTest extends TestCase
     {
         parent::setUp();
         $this->fakeTelegram();
+        $this->openPremiumSections();
         $this->ara = User::factory()->member(['gender' => 'man', 'display_name' => 'Ara'])->create();
         $this->anna = User::factory()->member(['display_name' => 'Anna'])->create();
     }

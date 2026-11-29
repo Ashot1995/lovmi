@@ -40,6 +40,7 @@ class ReviewPass1Test extends MonetizationTestCase
 
     public function test_contact_of_a_member_without_consent_is_never_shown(): void
     {
+        $this->openPremiumSections();
         [$ara, $anna, $match] = $this->pair();
         // A chat-era member who never agreed to contact sharing.
         $anna->update(['contact_consent_at' => null]);
@@ -53,6 +54,7 @@ class ReviewPass1Test extends MonetizationTestCase
 
     public function test_changed_or_removed_username_is_rechecked_with_telegram(): void
     {
+        $this->openPremiumSections();
         [$ara, $anna, $match] = $this->pair();
         $anna->update(['contact_checked_at' => now()->subHours(2)]);
         $this->fakeBotApi(['telegram.test/*/getChat' => Http::response(['ok' => true, 'result' => ['id' => 1, 'type' => 'private', 'username' => 'anna_new']])]);
@@ -78,6 +80,7 @@ class ReviewPass1Test extends MonetizationTestCase
 
     public function test_link_refused_for_privacy_reasons_still_shows_the_match(): void
     {
+        $this->openPremiumSections();
         [$ara, $anna, $match] = $this->pair(['telegram_username' => null]);
         $anna->update(['contact_method' => 'link', 'contact_checked_at' => now()]);
         $this->fakeBotApi([
