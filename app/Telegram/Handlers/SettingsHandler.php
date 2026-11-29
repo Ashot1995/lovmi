@@ -193,7 +193,7 @@ class SettingsHandler
         $min = (int) config('lovmi.min_age');
         $max = (int) config('lovmi.max_age');
 
-        if ($state->step === 'age' && preg_match('~^\s*(\d{2})\s*[-–—\s]\s*(\d{2})\s*$~u', (string) $ctx->text(), $m)
+        if ($state->step === 'age' && preg_match('~^\s*(\d{2,3})\s*[-–—\s]\s*(\d{2,3})\s*$~u', (string) $ctx->text(), $m)
             && (int) $m[1] >= $min && (int) $m[2] <= $max && (int) $m[1] <= (int) $m[2]) {
             $this->prefs($ctx)->update(['min_age' => (int) $m[1], 'max_age' => (int) $m[2]]);
             $ctx->clearState();

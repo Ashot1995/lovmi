@@ -111,8 +111,15 @@ class RegistrationFlow
                 if ($step === 'age') {
                     $ctx->removeButtons();
                     if ($arg === 'yes' && isset($state->data['pending_age'])) {
-                        $this->profiles->lockUnderage($user);
-                        $ctx->send($ctx->t('registration.underage_locked'));
+                        if ($user->isMember()) {
+                            // A published member says they are under 18: the account is closed like a deletion
+                            // (matches ended, likes removed, Premium renewal stopped) and the lock is kept.
+                            $this->profiles->closeUnderageMember($user);
+                            $ctx->send($ctx->t('account.underage_closed'));
+                        } else {
+                            $this->profiles->lockUnderage($user);
+                            $ctx->send($ctx->t('registration.underage_locked'));
+                        }
                     } else {
                         $this->setData($ctx, ['pending_age' => null]);
                         $this->prompt($ctx);

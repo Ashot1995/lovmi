@@ -94,6 +94,19 @@ class ProfileService
         $this->metrics->increment('underage_rejections');
     }
 
+    /**
+     * A published member declares they are under 18: the lock is recorded first (it decides the longer
+     * retention and follows the person to any new account), then the account is deleted exactly like
+     * /delete — profile and photos removed, matches ended, likes removed, Premium renewal stopped.
+     */
+    public function closeUnderageMember(User $user): void
+    {
+        User::query()->whereKey($user->id)->update(['underage_locked_at' => now(), 'updated_at' => now()]);
+        $user->refresh();
+        app(AccountDeletionService::class)->delete($user);
+        $this->metrics->increment('underage_rejections');
+    }
+
     public function setName(Profile $profile, string $name): void
     {
         $this->editLocked($profile, fn (Profile $locked) => ['display_name' => $name]);

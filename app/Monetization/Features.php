@@ -81,13 +81,25 @@ class Features
     }
 
     /** Can this member use the feature without buying anything? */
+    /** Sections that are Premium-only, but open to everyone while Premium cannot be bought at all. */
+    public const PREMIUM_SECTIONS = ['my_matches', 'who_liked_me'];
+
     public function includedFor(string $key, User $user): bool
     {
         return match ($this->mode($key)) {
             'everyone', 'enabled' => true,
-            'premium', 'premium_purchase' => $this->membership->isPremium($user),
+            // A Premium-only section is never a dead end: while Premium is not on sale, everyone may open it.
+            'premium', 'premium_purchase' => $this->membership->isPremium($user)
+                || (in_array($key, self::PREMIUM_SECTIONS, true) && ! $this->premiumOnSale()),
             default => false,
         };
+    }
+
+    /** Premium can be bought right now: Premium switched on, payments open, an active Premium product. */
+    public function premiumOnSale(): bool
+    {
+        return $this->mode('premium') === 'enabled' && $this->paymentsOpen()
+            && \App\Models\Product::query()->where('kind', 'subscription')->where('is_active', true)->exists();
     }
 
     /** Is the feature sold individually right now? */

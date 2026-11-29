@@ -89,8 +89,11 @@ class SendNotification implements ShouldQueue
             return;
         }
         $muted = ! $this->wanted($user, $notification->type);
-        // Notifications the member switched off are skipped.
-        if ($muted) {
+        // A match is the only place a free member gets the other person's contact (the matches list is
+        // Premium): with match notifications switched off it is still delivered, silently.
+        $silentMatch = $muted && $notification->type === NotificationType::MatchCreated;
+        // Other notifications the member switched off are skipped.
+        if ($muted && ! $silentMatch) {
             $this->finish($notification, 'skipped', 'disabled_by_user');
 
             return;
@@ -109,7 +112,7 @@ class SendNotification implements ShouldQueue
             return;
         }
 
-        $this->deliverRendered($notification, $user, $telegram, $matches, $discovery, $metrics, $quiet);
+        $this->deliverRendered($notification, $user, $telegram, $matches, $discovery, $metrics, $quiet || $silentMatch);
     }
 
     private function deliverRendered(Notification $notification, User $user, TelegramClient $telegram, MatchService $matches, DiscoveryService $discovery, Metrics $metrics, bool $quiet): void

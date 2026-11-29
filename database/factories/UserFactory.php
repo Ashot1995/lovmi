@@ -92,7 +92,7 @@ class UserFactory extends Factory
                     'user_id' => $user->id,
                     'interested_in' => InterestedIn::Everyone,
                     'min_age' => 18,
-                    'max_age' => 99,
+                    'max_age' => 100,
                     'max_distance_km' => null,
                     'show_distance' => true,
                 ], $prefs));
