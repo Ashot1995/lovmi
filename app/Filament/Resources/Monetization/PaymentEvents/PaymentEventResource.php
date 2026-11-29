@@ -12,7 +12,6 @@ use App\Telegram\TelegramClient;
 use Filament\Actions\Action;
 use Filament\Forms\Components\Textarea;
 use Filament\Notifications\Notification;
-use Illuminate\Support\Facades\DB;
 use Filament\Resources\Resource;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\IconColumn;
@@ -98,25 +97,26 @@ class PaymentEventResource extends Resource
             ->action(function (PaymentEvent $record, array $data): void {
                 $admin = Access::require('payments.view', 'payments.refund');
                 abort_if(trim((string) ($data['reason'] ?? '')) === '', 422);
-                $event = DB::transaction(function () use ($record) {
-                    $event = PaymentEvent::query()->lockForUpdate()->findOrFail($record->id);
-
-                    return $event->status === 'unmatched' && $event->type === 'payment' ? $event : null;
-                });
-                if ($event === null) {
+                // Claim the event first ('refunding' is final for the processor and reconciliation), so a
+                // second administrator or the sweeper cannot act on it while Telegram is called.
+                $claimed = PaymentEvent::query()->whereKey($record->id)->where('type', 'payment')->where('status', 'unmatched')
+                    ->update(['status' => 'refunding', 'updated_at' => now()]);
+                if ($claimed !== 1) {
                     Notification::make()->title('This event changed in the meantime. Nothing was refunded.')->warning()->send();
 
                     return;
                 }
+                $event = PaymentEvent::query()->findOrFail($record->id);
                 try {
                     app(TelegramClient::class)->refundStarPayment((int) $event->telegram_user_id, (string) $event->telegram_payment_charge_id);
                 } catch (TelegramApiException $e) {
+                    PaymentEvent::query()->whereKey($event->id)->where('status', 'refunding')->update(['status' => 'unmatched', 'updated_at' => now()]);
                     app(FinancialAudit::class)->log('payment.unmatched_refund_failed', $event, ['code' => $e->errorCode], $admin->id);
                     Notification::make()->title('Telegram refused the refund. Nothing was changed.')->body($e->description)->danger()->persistent()->send();
 
                     return;
                 }
-                PaymentEvent::query()->whereKey($event->id)->where('status', 'unmatched')->update(['status' => 'refunded', 'processed_at' => now(), 'updated_at' => now()]);
+                PaymentEvent::query()->whereKey($event->id)->where('status', 'refunding')->update(['status' => 'refunded', 'processed_at' => now(), 'updated_at' => now()]);
                 app(FinancialAudit::class)->log('payment.unmatched_refunded', $event, ['stars' => $event->total_amount], $admin->id);
                 app(AuditLogger::class)->log('payment.unmatched_refunded', $event, ['stars' => $event->total_amount, 'reason' => mb_substr(trim((string) $data['reason']), 0, 200)], $admin->id);
                 Notification::make()->title('Refunded: '.$event->total_amount.' Stars returned through Telegram.')->success()->send();

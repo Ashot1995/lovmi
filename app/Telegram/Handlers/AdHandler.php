@@ -40,9 +40,12 @@ class AdHandler
 
                 return;
             }
-            $ctx->sendPhoto($fileId, $text, $markup);
+            if ($fileId !== null) {
+                $ctx->sendPhoto($fileId, $text, $markup);
 
-            return;
+                return;
+            }
+            // The image file is missing: the sponsored card is shown as text rather than failing discovery.
         }
 
         $ctx->send($text, $markup);

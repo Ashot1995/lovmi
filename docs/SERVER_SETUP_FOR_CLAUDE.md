@@ -96,7 +96,7 @@ The production code is the `main` branch. Check the commit with `git log -1`.
 mkdir -p /var/www/lovmi/shared
 cp .env.example /var/www/lovmi/shared/.env
 ln -s /var/www/lovmi/shared/.env .env
-chmod 600 /var/www/lovmi/shared/.env
+chmod 600 /var/www/lovmi/shared/.env   # step 7 gives www-data read access (640)
 php artisan key:generate --force
 ```
 
@@ -133,12 +133,19 @@ LOVMI_LIKE_RESET_TIMEZONE=UTC
 
 ```bash
 cd /var/www/lovmi/app
-php artisan migrate --force
-php artisan filament:assets
-php artisan optimize
-sudo chown -R $USER:www-data storage bootstrap/cache && sudo chmod -R ug+rwX storage bootstrap/cache
-php artisan lovmi:health
+sudo chown -R www-data:www-data storage bootstrap/cache && sudo chmod -R ug+rwX storage bootstrap/cache
+sudo chgrp www-data /var/www/lovmi/shared/.env && sudo chmod 640 /var/www/lovmi/shared/.env
+sudo -u www-data php artisan migrate --force
+sudo -u www-data php artisan filament:assets
+sudo -u www-data php artisan optimize
+sudo -u www-data php artisan lovmi:health
 ```
+
+**Run every artisan command as `www-data` from now on** (`sudo -u www-data php artisan …`).
+Otherwise the first command that logs on a given day creates `storage/logs/laravel-YYYY-MM-DD.log`
+owned by your user. PHP-FPM, the queue workers and the scheduler (all `www-data`) then cannot write
+to it and requests fail.
+`filament:assets` writes into `public/`; if it complains, run `sudo chown -R www-data:www-data public`.
 
 `lovmi:health` must report the database, Redis and queue as OK.
 
@@ -260,11 +267,11 @@ authentication, which is mandatory.
 ## 11. Connect the bot (ask the owner first)
 
 ```bash
-php artisan lovmi:health --telegram          # getMe must return @Lovmi_bot
-php artisan telegram:webhook info             # shows the current webhook (should be empty)
-php artisan telegram:webhook set --url=https://lovmi.example.com   # asks for confirmation
-php artisan telegram:webhook info             # check: URL set, 0 pending errors, allowed_updates include pre_checkout_query and subscription
-php artisan telegram:setup --descriptions     # commands and descriptions in en/ru/hy
+sudo -u www-data php artisan lovmi:health --telegram          # getMe must return @Lovmi_bot
+sudo -u www-data php artisan telegram:webhook info             # shows the current webhook (should be empty)
+sudo -u www-data php artisan telegram:webhook set --url=https://lovmi.example.com   # asks for confirmation
+sudo -u www-data php artisan telegram:webhook info             # check: URL set, 0 pending errors, allowed_updates include pre_checkout_query and subscription
+sudo -u www-data php artisan telegram:setup --descriptions     # commands and descriptions in en/ru/hy
 ```
 
 The webhook endpoint is `POST /telegram/webhook`, protected by `TELEGRAM_WEBHOOK_SECRET`.
@@ -277,7 +284,7 @@ The webhook endpoint is `POST /telegram/webhook`, protected by `TELEGRAM_WEBHOOK
 3. `/premium` shows that purchases are not available, because payments are off. That is expected.
 4. Open the admin panel: the Dashboard and Members load. Monetization → Feature switches shows
    `payments` disabled.
-5. `tail -f storage/logs/laravel-*.log` shows no errors; `php artisan queue:failed` is empty.
+5. `tail -f storage/logs/laravel-*.log` shows no errors; `sudo -u www-data php artisan queue:failed` is empty.
 
 ## 13. Backups and monitoring
 
@@ -292,27 +299,27 @@ and drop it afterwards. Ask the owner where to copy the backups off the server.
 Monitor:
 
 - `GET /health`
-- `php artisan lovmi:health --telegram`
-- `php artisan queue:failed`
+- `sudo -u www-data php artisan lovmi:health --telegram`
+- `sudo -u www-data php artisan queue:failed`
 - Admin → Monetization → Payment events (`unmatched`/`failed`), once payments are on.
 
 ## 14. Updating later
 
 ```bash
 cd /var/www/lovmi/app
-php artisan down --retry=30
+sudo -u www-data php artisan down --retry=30
 git pull --ff-only origin main
 composer install --no-dev --optimize-autoloader
-php artisan migrate --force
-php artisan filament:assets
-php artisan optimize
-php artisan up
+sudo -u www-data php artisan migrate --force
+sudo -u www-data php artisan filament:assets
+sudo -u www-data php artisan optimize
+sudo -u www-data php artisan up
 sudo systemctl restart lovmi-queue@1 lovmi-queue@2 lovmi-scheduler
-php artisan telegram:webhook info
+sudo -u www-data php artisan telegram:webhook info
 ```
 
 Re-run `telegram:webhook set` only when `allowed_updates` changed (the info output shows them).
-Rollback: check out the previous commit and run `composer install` and `php artisan optimize`. Roll a
+Rollback: check out the previous commit and run `composer install` and `sudo -u www-data php artisan optimize`. Roll a
 migration back only if the owner explicitly approves.
 
 ## 15. What is still the owner's decision

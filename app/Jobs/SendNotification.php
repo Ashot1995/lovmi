@@ -233,6 +233,10 @@ class SendNotification implements ShouldQueue
                 }
                 // Nothing of the contact unless the partner consented to sharing it with matches.
                 ['username' => $username, 'url' => $url] = app(TelegramContact::class)->forMatch($other);
+                // After Telegram refused the profile link once, the hand-over is sent without it.
+                if ($this->retriedWithoutLink && str_starts_with((string) $url, 'tg://')) {
+                    $url = null;
+                }
                 $name = Html::e($other->profile->display_name);
                 $line = match (true) {
                     $username !== null => $t('matches.contact_username', ['username' => Html::e($username)]),

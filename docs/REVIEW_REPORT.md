@@ -194,3 +194,80 @@ Verification after pass 5: full suite **265 passed, 0 failed, 0 skipped**.
 
 Side effect accepted: a returning member's `last_active_at` row is now written on every update (it
 was throttled to once per 5 minutes) because the conditional write doubles as the existence check.
+
+---
+
+# Round 2 — monetisation and direct Telegram contact (2026-11-29)
+
+Same process, new counter: starts at 5, +1 per distinct issue, −1 per clean pass. Reviewers were
+independent agents that had not written the code; every finding was checked against the code,
+fixed at its root cause, covered by a regression test (`tests/Feature/Bot/ReviewPass1Test.php`,
+`ReviewPass2Test.php`, `tests/Feature/Admin/ReviewPass1AdminTest.php`, one test in
+`PremiumFeaturesTest`), and the full suite was re-run after each pass.
+
+| Pass | Reviewers | Distinct issues | Fixed | Counter after pass |
+|---|---|---|---|---|
+| 1 | 3 (payments/concurrency/DB · admin/authorisation · bot UX/contact privacy) + translation sync | 35 | 35 | 5 + 35 = **40** |
+| 2 | 2 (payments/contact · admin/texts/runbook) | 18 | 18 | 40 + 18 = **58** |
+
+## Round 2, pass 1 (35)
+
+High
+- Purging an old deleted account wiped balances/orders of the same person's **re-registered** account (charged, nothing granted). Purge now skips identity-wide financial cleanup when a live account (or, after pass 2, a later account still in its window) exists.
+- Contact of matches made in the chat era was revealed **without consent**. `TelegramContact::forMatch()`/`url()` now require `contact_consent_at`.
+- Ad buttons kept opening a campaign's **current** URL after it was edited/paused/rejected. `AdService::click()` requires an approved, live campaign.
+
+Medium
+- `has_private_forwards` is of type True (omitted when false): the profile-link fallback could never work.
+- Stale or removed usernames were never re-checked (a t.me name can be claimed by a stranger): getChat at least hourly, username overwritten from Telegram.
+- A refused `tg://user` button broke the match card and lost the match notification: re-check and resend.
+- Boosts could be bought/used while the profile was not shown in search.
+- Refunding any subscription charge ended the whole subscription; now only the charge funding the current period ends it, older ones remove 30 days.
+- Extending a paid Stars subscription made the member pay for the "free" days: extend is complimentary-only.
+- Advertiser name was not part of the content that triggers re-review.
+- Approval applied to content changed after the reviewer looked at it, and an editor could approve their own edit: `content_version` guard + `content_edited_by_id`.
+- Master switches flipped whatever the state was at confirm time: the target is fixed when the confirmation opens.
+- Enter in the feature-switch form saved without the confirmation.
+- Ad `image_path` (client-controllable upload state) could point at any local file: restricted to `ads/*.jpg|png|webp`, existing, ≤ 2 MB, image MIME.
+- Queued boosts overlapped (paid time lost); `users FOR UPDATE` in BoostService could deadlock with FK KEY SHARE locks: advisory lock, start after the last queued boost.
+- Two parallel Stars subscriptions possible: checked at order creation and pre-checkout.
+- APP_KEY rotation would turn every renewal into "charged but not granted": `APP_PREVIOUS_KEYS` honoured; unmatched payments can now be refunded from the admin panel.
+- Late/out-of-order events for an elapsed period added 30 days; reconciliation now infers first charge and period end.
+- A refund arriving before its payment was processed was never applied.
+
+Low
+- Deleted accounts' renewals not retried after a Telegram error (now retried by `lovmi:maintain payments`).
+- Renewal charges did not restore `auto_renew` (bot's Cancel button stopped working).
+- Financial data retention: subscriptions' identity hash forgotten at purge; `payment_events` pruned after 400 days.
+- Missing indexes `payments.order_id`, `boosts.payment_id`.
+- Boost for an account deleted between checkout and payment silently wasted (now audited as unfulfillable).
+- Complimentary Premium could be granted to banned/suspended members.
+- Free-text revoke reasons and ad reject notes went into the analyst-readable financial audit log.
+- Image-ad caption could exceed 1024 characters.
+- "Not shown" alert instead of the contact step when a member lost their contact.
+- Height prompt state left open when leaving it by another button.
+- Texts promising Super Likes / purchases regardless of switches; "Check again" label mismatch.
+- Data export: `messages` preference still exported; new profile attributes and filters missing.
+- PRIVACY.md still listed chat data; migration `down()` failed once `contact_sharing` consents existed.
+- `settings.privacy_prompt` said others never see your Telegram account (contradicts match contact), en/ru/hy.
+
+## Round 2, pass 2 (18)
+
+- Medium-High: reconciliation only ever read the oldest 2,000 Star transactions → persistent cursor with overlap.
+- Medium: getChat errors: permanent ones kept a stale username, temporary ones hid link-only members → split handling.
+- Medium: a renewal charged after an admin refund (failed Telegram cancellation) gave no Premium → reactivated and audited.
+- Medium: admin-refunded unmatched events were re-processed by reconciliation/redelivery → `refunded`/`refunding` are final; reconciliation only runs new or failed events.
+- Medium: `refundUnmatched` could race the processor or a second admin → the event is claimed (`refunding`) before Telegram is called, reverted on failure.
+- Medium: Premium comparison and invoice description promised switch-dependent features → built from the current switches; invoice text generic.
+- Low-Medium: a late event for an earlier charge undid a later cancellation → only charges after `cancelled_at` re-enable renewal.
+- Low-Medium: purge ignored a later account still inside its retention window.
+- Low-Medium: renewal-stop retry clogged by subscriptions Telegram no longer renews.
+- Low-Medium: runbook created log files the `www-data` services could not write → all artisan commands as `www-data`.
+- Low: the retry after a refused profile link re-sent the same link.
+- Low: refund "which charge funds the current period" decided by record id → by Telegram's period end.
+- Low: image ad with a missing file broke the discovery step → text card.
+- Low: two invoices could both pass pre-checkout before the first payment → first approved checkout cancels the other open subscription orders.
+- Low: PRIVACY.md said the same like limit applies to everyone.
+- Low: bulk feature-switch save overwrote changes made meanwhile by another administrator → snapshot + conflict refusal.
+- Low: extend and revoke could interleave (re-checked under the lock).
+- (Settled event statuses also exclude re-delivered `successful_payment` updates.)

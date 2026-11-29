@@ -75,6 +75,9 @@ class FeatureSwitches extends Page
         return Access::can('monetization.manage');
     }
 
+    /** @var array<string, mixed> Values as loaded: only fields this administrator changed are saved. */
+    public array $loaded = [];
+
     public function mount(): void
     {
         $features = app(Features::class);
@@ -89,6 +92,7 @@ class FeatureSwitches extends Page
             $state[static::field($key)] = $settings->int($key);
         }
 
+        $this->loaded = $state;
         $this->form->fill($state);
     }
 
@@ -221,7 +225,7 @@ class FeatureSwitches extends Page
         $state = $this->form->getState();
         $features = app(Features::class);
         $settings = app(SettingsService::class);
-        $featureChanges = $settingChanges = [];
+        $featureChanges = $settingChanges = $conflicts = [];
 
         foreach (array_keys(Features::CATALOG) as $key) {
             if (in_array($key, self::MASTER, true) || ! array_key_exists($key, $state)) {
@@ -229,7 +233,13 @@ class FeatureSwitches extends Page
             }
             $mode = (string) $state[$key];
             abort_unless(in_array($mode, Features::CATALOG[$key][0], true), 422);
-            if ($mode !== $features->mode($key)) {
+            $loaded = (string) ($this->loaded[$key] ?? $features->mode($key));
+            if ($mode === $loaded) {
+                continue; // Not changed here: never overwrite what another administrator set meanwhile.
+            }
+            if ($features->mode($key) !== $loaded) {
+                $conflicts[] = $key;
+            } elseif ($mode !== $features->mode($key)) {
                 $featureChanges[$key] = $mode;
             }
         }
@@ -239,9 +249,22 @@ class FeatureSwitches extends Page
             $value = (int) $state[static::field($key)];
             abort_if($value < $min || $value > $max, 422);
             $before = $settings->int($key);
-            if ($value !== $before) {
+            $loaded = (int) ($this->loaded[static::field($key)] ?? $before);
+            if ($value === $loaded) {
+                continue;
+            }
+            if ($before !== $loaded) {
+                $conflicts[] = $key;
+            } elseif ($value !== $before) {
                 $settingChanges[$key] = ['from' => $before, 'to' => $value];
             }
+        }
+
+        if ($conflicts !== []) {
+            Notification::make()->title('Another administrator changed '.implode(', ', $conflicts).' in the meantime. Nothing was saved; reload the page.')
+                ->warning()->persistent()->send();
+
+            return;
         }
 
         if ($featureChanges === [] && $settingChanges === []) {
@@ -268,6 +291,7 @@ class FeatureSwitches extends Page
         }
         MonetizationStats::forget();
 
+        $this->mount();
         Notification::make()->title('Monetisation configuration saved.')->success()->send();
     }
 }

@@ -113,7 +113,12 @@ class MatchesHandler
                     }
                     // The partner tightened their privacy since the last check: re-check and show the card anyway.
                     $this->contact->check($partner, true);
-                    $send($this->contact->forMatch($partner));
+                    $contact = $this->contact->forMatch($partner);
+                    // Never the refused profile link again, whatever the re-check says.
+                    if (str_starts_with((string) $contact['url'], 'tg://')) {
+                        $contact['url'] = null;
+                    }
+                    $send($contact);
                 }
 
                 return;

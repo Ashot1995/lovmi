@@ -32,7 +32,8 @@ showed it working. Nothing here was verified in production; nothing has been dep
 | Documentation | Done | docs/ |
 | Iterative review | 5 passes, 86 issues found, 79 fixed, 7 accepted; **counter not at zero (91), stopped after pass 5** | REVIEW_REPORT.md |
 | Real Telegram end-to-end test | **Started** — bot connected 2026-11-29; first real `/start` updates processed; full journey not yet tested | `getMe` = @Lovmi_bot, no webhook, commands registered in 4 scopes |
-| Monetisation | Not implemented by design (flags off) | MONETIZATION.md |
+| Monetisation (Telegram Stars: Premium 100 ⭐/30 days, Boost, Super Like, extra likes, ads) | Done, verified with a faked Bot API; **all purchases switched off**; no real Stars spent; test-environment rehearsal not done | PaymentsTest, PremiumFeaturesTest, Admin/Monetization*, ReviewPass1Test; MONETIZATION.md |
+| Server setup runbook for a Claude Code session on the server | Written, **not executed** | SERVER_SETUP_FOR_CLAUDE.md |
 
 ## Known limitations
 

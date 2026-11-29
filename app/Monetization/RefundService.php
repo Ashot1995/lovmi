@@ -99,8 +99,17 @@ class RefundService
         $subscription = Subscription::query()->whereIn('telegram_payment_charge_id', $chargeIds)->lockForUpdate()->first();
         $result = [];
 
+        // Which charge funds the current period is decided by Telegram's period end of each charge
+        // (events may be recorded out of order); the record order is only the fallback.
+        $periodEnd = fn (Payment $p) => DB::table('payment_events')->where('event_key', 'pay:'.$p->telegram_payment_charge_id)->value('subscription_expiration_date');
+        $mine = $periodEnd($payment);
         $laterPaid = $payment->order_id !== null && Payment::query()->where('order_id', $payment->order_id)
-            ->where('id', '>', $payment->id)->where('status', '!=', 'refunded')->exists();
+            ->where('id', '!=', $payment->id)->where('status', '!=', 'refunded')->get()
+            ->contains(function (Payment $other) use ($payment, $periodEnd, $mine): bool {
+                $theirs = $periodEnd($other);
+
+                return $mine !== null && $theirs !== null ? strtotime((string) $theirs) > strtotime((string) $mine) : $other->id > $payment->id;
+            });
         if ($subscription !== null && $laterPaid && in_array($subscription->status, ['active', 'cancelled'], true)) {
             $shortened = $subscription->current_period_end->copy()->subSeconds(self::SUBSCRIPTION_PERIOD_SECONDS);
             if ($shortened->isFuture()) {

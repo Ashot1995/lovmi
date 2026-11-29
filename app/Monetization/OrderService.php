@@ -39,7 +39,8 @@ class OrderService
         }
         // One Stars subscription at a time (even with renewal off: turn renewal back on instead of
         // paying twice). Complimentary Premium may still be upgraded to a paid subscription.
-        if ($product->kind === 'subscription' && app(SubscriptionService::class)->runningStars($user->identity_hash) !== null) {
+        if ($product->kind === 'subscription' && (app(SubscriptionService::class)->runningStars($user->identity_hash) !== null
+            || app(SubscriptionService::class)->pendingStarsCheckout($user->identity_hash))) {
             return ['already_premium', null];
         }
         if (RateLimiter::tooManyAttempts('orders:'.$user->id, 10)) {

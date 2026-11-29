@@ -68,7 +68,20 @@ class SubscriptionService
             $end = $subscription->current_period_end;
         }
 
-        $renewing = $event->is_recurring && ! $event->is_first_recurring && in_array($subscription->status, ['active', 'cancelled', 'expired'], true);
+        // When was this charge made? Telegram's period end minus one period, else when we received it.
+        $chargedAt = $event->subscription_expiration_date !== null
+            ? $event->subscription_expiration_date->copy()->subSeconds(2592000)
+            : ($event->created_at ?? now());
+        // Renewal is on again only for a charge made after the last cancellation: a late event for an
+        // earlier charge must not undo a cancellation the member made since.
+        $renewing = $event->is_recurring && ! $event->is_first_recurring
+            && in_array($subscription->status, ['active', 'cancelled', 'expired'], true)
+            && ($subscription->cancelled_at === null || $chargedAt->gt($subscription->cancelled_at));
+        if ($subscription->status === 'refunded' && $end->isFuture()) {
+            // Telegram charged again after a refund (its cancellation failed): the member paid, so they get Premium.
+            $renewing = true;
+            $this->audit->log('subscription.charged_after_refund', $subscription, ['payment_id' => $payment->id]);
+        }
         $subscription->update([
             // A renewal Telegram actually charged means renewal is on again (the member may have
             // re-enabled it in Telegram, which sends no update), so the bot's Cancel button works.
@@ -87,8 +100,29 @@ class SubscriptionService
     /** A Stars subscription of this identity that still gives access or may renew (any order). */
     public function runningStars(string $identityHash): ?Subscription
     {
+        return $this->runningStarsQuery($identityHash)->orderByDesc('current_period_end')->first();
+    }
+
+    /**
+     * A subscription checkout Telegram approved recently whose payment is not processed yet (it may sit
+     * in the queue): buying another one now could create a second monthly charge.
+     */
+    public function pendingStarsCheckout(string $identityHash, ?int $exceptOrderId = null): bool
+    {
+        return PaymentOrder::query()->where('identity_hash', $identityHash)->where('kind', 'subscription')->where('status', 'created')
+            ->where('checkout_approved_at', '>', now()->subMinutes(30))
+            ->when($exceptOrderId, fn ($q) => $q->where('id', '!=', $exceptOrderId))->exists();
+    }
+
+    /** Same predicate as Membership: an auto-renewing subscription keeps running through the grace period. */
+    private function runningStarsQuery(string $identityHash): \Illuminate\Database\Eloquent\Builder
+    {
+        $grace = now()->subHours((int) config('lovmi.monetization.renewal_grace_hours', 12));
+
         return Subscription::query()->where('identity_hash', $identityHash)->where('source', 'stars')
-            ->whereIn('status', ['active', 'cancelled'])->where('current_period_end', '>', now())->first();
+            ->whereIn('status', ['active', 'cancelled'])
+            ->where(fn ($q) => $q->where('current_period_end', '>', now())
+                ->orWhere(fn ($w) => $w->where('status', 'active')->where('auto_renew', true)->where('current_period_end', '>', $grace)));
     }
 
     /** The subscription behind an order (the order's first payment carries the subscription's charge id). */
@@ -104,8 +138,7 @@ class SubscriptionService
     /** Member turns renewal off (or on). Access continues until the end of the paid period. */
     public function setAutoRenew(User $user, bool $renew): string
     {
-        $subscription = Subscription::query()->where('identity_hash', $user->identity_hash)->where('source', 'stars')
-            ->whereIn('status', ['active', 'cancelled'])->where('current_period_end', '>', now())->orderByDesc('current_period_end')->first();
+        $subscription = $user->identity_hash ? $this->runningStars($user->identity_hash) : null;
         if ($subscription === null || $subscription->telegram_payment_charge_id === null || $user->telegram_id === null) {
             return 'none';
         }
@@ -127,6 +160,19 @@ class SubscriptionService
     }
 
     /** Telegram tells us the member cancelled renewal in their Telegram settings. */
+    /** Turns renewal off at Telegram and locally (best effort at Telegram; audited when it fails). */
+    public function stopRenewalAtTelegram(Subscription $subscription, int $telegramUserId): void
+    {
+        if ($subscription->telegram_payment_charge_id && $telegramUserId > 0) {
+            try {
+                $this->telegram->editUserStarSubscription($telegramUserId, $subscription->telegram_payment_charge_id, true);
+            } catch (TelegramApiException $e) {
+                $this->audit->log('subscription.cancel_failed', $subscription, ['code' => $e->errorCode]);
+            }
+        }
+        $this->markRenewal($subscription, false, 'duplicate');
+    }
+
     public function markRenewal(Subscription $subscription, bool $renew, string $by): void
     {
         $subscription->update($renew
@@ -154,6 +200,8 @@ class SubscriptionService
     {
         DB::transaction(function () use ($subscription, $days, $admin) {
             $subscription = Subscription::query()->lockForUpdate()->findOrFail($subscription->id);
+            // Re-checked under the lock: a revoke may have committed in the meantime.
+            abort_unless($subscription->source === 'complimentary' && in_array($subscription->status, ['active', 'cancelled', 'expired'], true), 409);
             $base = $subscription->current_period_end->isFuture() ? $subscription->current_period_end : now();
             $subscription->update(['current_period_end' => $base->copy()->addDays($days), 'status' => $subscription->status === 'expired' ? 'active' : $subscription->status, 'ended_at' => null]);
             $this->audit->log('subscription.extend', $subscription, ['days' => $days, 'until' => $subscription->current_period_end->toIso8601String()], $admin->id);

@@ -123,7 +123,7 @@ in logs, role-restricted and audited admin access, admin photo viewing through a
 4. No harassment, threats, hate speech, spam, advertising, scams or requests for money.
 5. No links or contact details in profiles.
 6. Respect others' privacy; do not share their messages or photos.
-7. The service is free. Each member may like up to 20 profiles per day (the same limit for everyone).
+7. Lovmi is free to use. Free members may like up to 20 profiles per day; optional paid features (Premium with unlimited likes, additional likes, Super Likes, Boosts) are described in the purchase terms and are switched off until the operator enables payments. Direct contact with mutual matches on Telegram is free for everyone.
 8. We may warn, suspend or ban accounts that break these rules; you may appeal.
 9. You may delete your account at any time.
 10. The service is provided "as is". Take care when meeting people from the internet.

@@ -415,7 +415,17 @@ return [
         'balances' => 'Your balance: ❤️ :likes extra likes · ⭐ :super Super Likes · 🚀 :boosts boost credits',
         'boost_running' => '🚀 Your boost is active for another :minutes min.',
         'not_on_sale' => 'Purchases are not available right now.',
-        'compare' => "<b>Free and Premium</b>\n\n<b>Free</b>\n• :limit likes per day\n• Unlimited browsing and skipping\n• Matches and direct contact on Telegram\n• Basic filters (gender, age, distance)\n• Who liked you: :who\n• Boosts, Super Likes and extra likes, when offered in /premium\n• Sponsored cards may appear\n\n<b>Premium</b>\n• Unlimited likes (with a fair-use limit)\n• See who liked you\n• Undo your last skip\n• Higher visibility in discovery\n• Advanced filters\n• :super Super Likes every day\n• :boosts boost credit(s) every month\n• No sponsored cards\n\nDirect Telegram contact with your matches is free for everyone. Your matches are never affected when Premium ends.",
+        'premium_lines' => [
+            'unlimited' => '• Unlimited likes (with a fair-use limit)',
+            'who' => '• See who liked you',
+            'undo' => '• Undo your last skip',
+            'visibility' => '• Higher visibility in discovery',
+            'filters' => '• Advanced filters',
+            'super' => '• :super Super Likes every day',
+            'boosts' => '• :boosts boost credit(s) every month',
+            'no_ads' => '• No sponsored cards',
+        ],
+        'compare' => "<b>Free and Premium</b>\n\n<b>Free</b>\n• :limit likes per day\n• Unlimited browsing and skipping\n• Matches and direct contact on Telegram\n• Basic filters (gender, age, distance)\n• Who liked you: :who\n• Boosts, Super Likes and extra likes, when offered in /premium\n• Sponsored cards may appear\n\n<b>Premium</b>\n:premium\n\nDirect Telegram contact with your matches is free for everyone. Your matches are never affected when Premium ends.",
         'mode_everyone' => 'free for everyone',
         'mode_premium' => 'Premium only',
         'mode_disabled' => 'not available',
@@ -473,7 +483,7 @@ return [
     'products' => [
         'premium_monthly' => [
             'title' => 'Lovmi Premium (monthly)',
-            'description' => 'Unlimited likes, see who liked you, undo, advanced filters, daily Super Likes, a monthly boost and no sponsored cards. Renews every 30 days until turned off.',
+            'description' => 'Lovmi Premium for 30 days. Exactly what is included right now is listed in /premium → “Free vs Premium”. Renews every 30 days until turned off.',
             'button' => '💎 Premium · :stars ⭐',
         ],
         'boost_30m' => [

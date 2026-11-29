@@ -168,7 +168,8 @@ class TelegramClient
         }
 
         try {
-            $response = Http::timeout(20)->get(config('telegram.api_base').'/file/bot'.config('telegram.bot_token').'/'.$path);
+            // The test environment serves files under /file/bot<token>/test/<path>, like the methods.
+            $response = Http::timeout(20)->get(config('telegram.api_base').'/file/bot'.config('telegram.bot_token').(config('telegram.test_environment') ? '/test' : '').'/'.$path);
         } catch (Throwable $e) {
             Log::warning('telegram.download_error', ['error' => $this->redact($e->getMessage())]);
 

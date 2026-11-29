@@ -398,6 +398,17 @@ class PremiumFeaturesTest extends MonetizationTestCase
         $this->assertSame(0, AdImpression::query()->count());
     }
 
+    public function test_image_ad_caption_stays_within_telegram_limit(): void
+    {
+        app(Settings::class)->set('ads.interval', 3);
+        $this->campaign(['kind' => 'image', 'image_file_id' => 'AgACAgIAAxkBAAIad', 'advertiser' => str_repeat('A', 120), 'text' => str_repeat('t', 900)]);
+        $this->browse(3);
+
+        $ad = collect($this->telegramCalls('sendPhoto'))->first(fn ($c) => str_contains($c[1]['caption'] ?? '', 'Sponsored'));
+        $this->assertNotNull($ad);
+        $this->assertLessThanOrEqual(1024, mb_strlen(strip_tags($ad[1]['caption'])));
+    }
+
     public function test_ads_respect_status_targeting_and_caps(): void
     {
         $this->campaign(['status' => 'pending']);

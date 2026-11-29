@@ -16,18 +16,30 @@ class Reconciliation
 {
     public function __construct(private readonly TelegramClient $telegram, private readonly PaymentProcessor $processor, private readonly FinancialAudit $audit) {}
 
+    /** Where the previous run stopped (getStarTransactions lists oldest first; offset = transactions to skip). */
+    public const CURSOR_KEY = 'lovmi:reconcile:offset';
+
+    /** Transactions re-read before the cursor on every run, so late refunds of recent payments are seen. */
+    private const OVERLAP = 500;
+
     /** @return array{checked: int, recovered: int, refunds_seen: int, missing_at_telegram: list<string>} */
-    public function run(int $maxPages = 20): array
+    public function run(int $maxPages = 50): array
     {
         $seen = [];
         $recovered = 0;
         $refundsSeen = 0;
         $checked = 0;
+        $oldestSeen = null;
+        $start = max(0, (int) cache()->get(self::CURSOR_KEY, 0) - self::OVERLAP);
+        $offset = $start;
 
-        for ($page = 0, $offset = 0; $page < $maxPages; $page++, $offset += 100) {
+        for ($page = 0; $page < $maxPages; $page++, $offset += 100) {
             $transactions = $this->telegram->getStarTransactions($offset, 100);
             foreach ($transactions as $tx) {
                 $checked++;
+                if (isset($tx['date']) && is_int($tx['date'])) {
+                    $oldestSeen = $oldestSeen === null ? $tx['date'] : min($oldestSeen, $tx['date']);
+                }
                 $id = (string) ($tx['id'] ?? '');
                 $source = $tx['source'] ?? null;
                 $receiver = $tx['receiver'] ?? null;
@@ -51,7 +63,9 @@ class Reconciliation
                             'status' => 'received', 'created_at' => now(), 'updated_at' => now(),
                         ]);
                         $event = PaymentEvent::query()->where('event_key', 'pay:'.$id)->first();
-                        if ($event && $this->processor->process($event) === 'granted') {
+                        // Only new or interrupted events: unmatched ones wait for an admin decision and
+                        // refunded ones are settled, so they are never re-run automatically.
+                        if ($event && in_array($event->status, ['received', 'failed'], true) && $this->processor->process($event) === 'granted') {
                             $recovered++;
                         }
                     }
@@ -67,11 +81,17 @@ class Reconciliation
                 }
             }
             if (count($transactions) < 100) {
+                $offset += count($transactions);
                 break;
             }
         }
+        cache()->forever(self::CURSOR_KEY, $offset);
+        $reachedEnd = isset($transactions) && count($transactions) < 100;
 
-        $missing = Payment::query()->where('paid_at', '>', now()->subDays(30))->pluck('telegram_payment_charge_id')
+        // Only payments inside the window this run actually read can be reported as missing.
+        $since = $start === 0 ? now()->subDays(30) : ($oldestSeen !== null ? \Illuminate\Support\Carbon::createFromTimestamp($oldestSeen)->max(now()->subDays(30)) : now());
+        // Only a run that read up to the newest transaction can tell that a recent payment is missing.
+        $missing = ! $reachedEnd ? [] : Payment::query()->where('paid_at', '>', $since)->pluck('telegram_payment_charge_id')
             ->reject(fn (string $charge) => isset($seen[$charge]))->values()->all();
 
         $result = ['checked' => $checked, 'recovered' => $recovered, 'refunds_seen' => $refundsSeen, 'missing_at_telegram' => $missing];

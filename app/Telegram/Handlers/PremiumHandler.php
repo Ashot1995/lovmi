@@ -66,12 +66,12 @@ class PremiumHandler
 
         $rows = [[[$ctx->t('buttons.premium_compare'), 'pm:cmp']]];
         $premiumProduct = $this->catalog->forSale('subscription')->first();
-        if ($current === null || $current->source === 'complimentary') {
-            if ($premiumProduct) {
-                $rows[] = [[$ctx->t('buttons.premium_buy', ['stars' => $premiumProduct->currentPrice()->stars]), 'pm:buy:'.$premiumProduct->code]];
-            }
-        } elseif ($current->source === 'stars') {
-            $rows[] = [$current->auto_renew ? [$ctx->t('buttons.premium_cancel'), 'pm:cancel'] : [$ctx->t('buttons.premium_resume'), 'pm:resume']];
+        // A paid subscription keeps its Cancel/Resume button even when complimentary Premium lasts longer.
+        $stars = $hash ? app(\App\Monetization\SubscriptionService::class)->runningStars($hash) : null;
+        if ($stars !== null) {
+            $rows[] = [$stars->auto_renew ? [$ctx->t('buttons.premium_cancel'), 'pm:cancel'] : [$ctx->t('buttons.premium_resume'), 'pm:resume']];
+        } elseif ($premiumProduct && ($current === null || $current->source === 'complimentary')) {
+            $rows[] = [[$ctx->t('buttons.premium_buy', ['stars' => $premiumProduct->currentPrice()->stars]), 'pm:buy:'.$premiumProduct->code]];
         }
         $shop = array_values(array_filter([
             $this->features->isOn('boost') ? [$ctx->t('buttons.shop_boost'), 'pm:boost'] : null,
@@ -127,7 +127,29 @@ class PremiumHandler
             'super' => $this->settings->int('premium.daily_super_likes'),
             'boosts' => $this->settings->int('premium.monthly_boost_credits'),
             'who' => $ctx->t('premium.mode_'.$this->features->mode('who_liked_me')),
+            'premium' => implode("\n", $this->premiumLines($ctx)),
         ]), Keyboard::inline([[[$ctx->t('buttons.back'), 'pm:main']]]));
+    }
+
+    /** Only what Premium actually adds with the current feature switches and allowances. */
+    private function premiumLines(Context $ctx): array
+    {
+        $f = $this->features;
+        $super = $this->settings->int('premium.daily_super_likes');
+        $boosts = $this->settings->int('premium.monthly_boost_credits');
+        $lines = [
+            'unlimited' => true,
+            'who' => $f->mode('who_liked_me') === 'premium',
+            'undo' => $f->mode('undo_skip') === 'premium',
+            'visibility' => $f->mode('priority_visibility') === 'premium',
+            'filters' => collect(Features::FILTERS)->contains(fn (string $key): bool => $f->mode($key) === 'premium'),
+            'super' => in_array($f->mode('super_like'), ['premium', 'premium_purchase'], true) && $super > 0,
+            'boosts' => $f->isOn('boost') && $boosts > 0,
+            'no_ads' => true,
+        ];
+
+        return collect($lines)->filter()->keys()
+            ->map(fn (string $key): string => $ctx->t('premium.premium_lines.'.$key, ['super' => $super, 'boosts' => $boosts]))->all();
     }
 
     /** Shows the exact price, period, renewal and cancellation terms before anything is bought. */

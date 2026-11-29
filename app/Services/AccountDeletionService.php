@@ -109,8 +109,11 @@ class AccountDeletionService
                     // Unused purchased balances end with the retention window. Payments stay (accounting),
                     // detached from the identity. Balances, orders and subscriptions are keyed by identity:
                     // when the same person has registered again, they belong to that live account and stay.
+                    // Also when a later account of the same person is itself still inside its retention window.
                     $reRegistered = User::query()->where('identity_hash', $request->identity_hash)->where('id', '!=', $request->user_id)
-                        ->where('status', '!=', 'deleted')->exists();
+                        ->where('status', '!=', 'deleted')->exists()
+                        || AccountDeletionRequest::query()->where('identity_hash', $request->identity_hash)->where('id', '!=', $request->id)
+                            ->where('purge_after', '>', now())->exists();
                     if (! $reRegistered) {
                         DB::table('balances')->where('identity_hash', $request->identity_hash)->delete();
                         DB::table('balance_ledger')->where('identity_hash', $request->identity_hash)->update(['identity_hash' => str_repeat('0', 64)]);
@@ -144,7 +147,12 @@ class AccountDeletionService
      */
     public function retryStoppingRenewals(): int
     {
+        // Only subscriptions Telegram may still renew; least recently attempted first, so rows that keep
+        // failing never crowd out the others.
         $hashes = \App\Models\Subscription::query()->where('source', 'stars')->where('auto_renew', true)
+            ->whereIn('status', ['active', 'cancelled'])
+            ->where('current_period_end', '>', now()->subHours((int) config('lovmi.monetization.renewal_grace_hours', 12)))
+            ->orderBy('updated_at')
             ->whereNotExists(fn ($q) => $q->from('users')->whereColumn('users.identity_hash', 'subscriptions.identity_hash')->where('users.status', '!=', 'deleted'))
             ->limit(100)->pluck('identity_hash')->unique();
         foreach ($hashes as $hash) {
@@ -166,6 +174,7 @@ class AccountDeletionService
                 }
                 app(\App\Monetization\SubscriptionService::class)->markRenewal($subscription, false, 'account_deleted');
             } catch (\Throwable $e) {
+                $subscription->touch();
                 report($e);
             }
         }

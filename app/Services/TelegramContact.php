@@ -41,14 +41,17 @@ class TelegramContact
 
         try {
             $chat = $this->telegram->getChat($user->telegram_id);
-        } catch (TelegramApiException) {
-            // Telegram unreachable: keep a known username (it was seen on the member's own updates),
-            // never fall back to a link that was not confirmed.
-            $method = filled($user->telegram_username) ? 'username' : null;
-            DB::table('users')->where('id', $user->id)->update(['contact_method' => $method]);
-            $user->forceFill(['contact_method' => $method])->syncOriginal();
+        } catch (TelegramApiException $e) {
+            if ($e->isRetryable() || $e->isRateLimited()) {
+                // Temporary failure: keep what we know and try again on the next view.
+                return $user->contact_method;
+            }
+            // Permanent refusal (account deleted, chat not found): no stale username or link is handed out.
+            $changes = ['telegram_username' => null, 'contact_method' => null, 'contact_checked_at' => now()];
+            DB::table('users')->where('id', $user->id)->update($changes);
+            $user->forceFill($changes)->syncOriginal();
 
-            return $method;
+            return null;
         }
 
         $username = is_string($chat['username'] ?? null) && $chat['username'] !== '' ? mb_substr($chat['username'], 0, 64) : null;

@@ -10,6 +10,7 @@ use App\Models\User;
 use App\Services\Metrics;
 use App\Services\NotificationService;
 use App\Telegram\TelegramClient;
+use App\Services\IdentityLock;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
@@ -76,8 +77,31 @@ class PaymentProcessor
             return 'not_allowed';
         }
         // Two invoices opened at once must not become two parallel monthly charges.
-        if ($order->kind === 'subscription' && $order->identity_hash && $this->subscriptions->runningStars($order->identity_hash) !== null) {
+        if ($order->kind === 'subscription' && $order->identity_hash && ($this->subscriptions->runningStars($order->identity_hash) !== null
+            || $this->subscriptions->pendingStarsCheckout($order->identity_hash, $order->id))) {
             return 'invalid';
+        }
+        if ($order->kind === 'subscription' && $order->identity_hash) {
+            // The first subscription checkout approved closes the member's other open subscription
+            // orders, so two invoices can never both be paid (even before the first payment arrives).
+            $won = DB::transaction(function () use ($order) {
+                IdentityLock::acquire($order->identity_hash);
+                if (PaymentOrder::query()->whereKey($order->id)->where('status', 'created')->doesntExist()) {
+                    return false;
+                }
+                // Approved checkouts of other orders block this one (their payment may still be queued).
+                if ($this->subscriptions->pendingStarsCheckout($order->identity_hash, $order->id)) {
+                    return false;
+                }
+                PaymentOrder::query()->where('identity_hash', $order->identity_hash)->where('kind', 'subscription')
+                    ->where('status', 'created')->where('id', '!=', $order->id)->update(['status' => 'cancelled', 'updated_at' => now()]);
+                PaymentOrder::query()->whereKey($order->id)->update(['checkout_approved_at' => now()]);
+
+                return true;
+            });
+            if (! $won) {
+                return 'expired';
+            }
         }
 
         return null;
@@ -137,7 +161,8 @@ class PaymentProcessor
     private function processLocked(PaymentEvent $event): string
     {
         $event = PaymentEvent::query()->lockForUpdate()->findOrFail($event->id);
-        if ($event->status === 'processed') {
+        // Settled: processed, refunded from the admin panel, or being refunded right now.
+        if (in_array($event->status, ['processed', 'refunded', 'refunding'], true)) {
             return 'duplicate';
         }
         if ($event->type === 'refund') {
@@ -229,7 +254,14 @@ class PaymentProcessor
                 // covers events arriving out of order (a renewal recorded before the first payment).
                 $existing = $this->subscriptions->forOrder($order, exceptChargeId: $payment->telegram_payment_charge_id);
                 if ($existing === null) {
-                    $this->subscriptions->activate($payment, $event, $order);
+                    $other = $this->subscriptions->runningStars($order->identity_hash);
+                    $new = $this->subscriptions->activate($payment, $event, $order);
+                    if ($other !== null && $other->id !== $new->id) {
+                        // A second Telegram subscription slipped through: the member keeps what they paid
+                        // for, but it never renews, and it is flagged for a refund decision.
+                        $this->subscriptions->stopRenewalAtTelegram($new, (int) $event->telegram_user_id);
+                        $this->audit->log('payment.duplicate_subscription', $payment, ['other_subscription' => $other->id, 'new_subscription' => $new->id]);
+                    }
                 } else {
                     if ($event->is_first_recurring) {
                         // editUserStarSubscription needs the subscription's first charge id.
@@ -277,6 +309,16 @@ class PaymentProcessor
     private function processRefundEvent(PaymentEvent $event): string
     {
         $payment = Payment::query()->where('telegram_payment_charge_id', $event->telegram_payment_charge_id)->first();
+        $payEvent = $payment === null ? PaymentEvent::query()->where('event_key', 'pay:'.$event->telegram_payment_charge_id)->lockForUpdate()->first() : null;
+        if ($payEvent !== null && in_array($payEvent->status, ['unmatched', 'refunded', 'refunding'], true)) {
+            // The refund of a charge that was never granted (refunded from the admin panel or by Telegram):
+            // nothing to take back, and nothing left needing attention.
+            if ($payEvent->status === 'unmatched') {
+                $payEvent->update(['status' => 'refunded', 'processed_at' => now()]);
+            }
+
+            return $this->finish($event, 'processed', null, 'refunded');
+        }
         if ($payment === null) {
             return $this->finish($event, 'unmatched', 'unknown_payment', 'unmatched');
         }
