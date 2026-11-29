@@ -49,6 +49,17 @@ The admin queue sorts by priority, then age.
 
 Every action writes `moderation_actions` and `audit_logs`.
 
+### Deleting a member (super administrators only)
+
+Member view → **Delete member** (permission `members.delete`, granted only to `super_admin`). It needs a
+reason and typing `DELETE`. It runs exactly the same deletion as the member's own `/delete` (see
+PRIVACY.md → Account deletion). The member is optionally told in the bot, with the reason. The action is
+recorded as `member.delete` in the audit log.
+- Premium renewal is turned off at Telegram; paid time is not refunded automatically (refund under
+  Monetization → Payments if appropriate).
+- Deletion does not keep a person out: the same Telegram account can register again. To keep someone
+  out, **ban** them; a ban also applies to an account that was already deleted.
+
 ## Profile review
 
 New and edited profiles are `pending` and, by default, visible immediately (post-moderation).

@@ -41,6 +41,7 @@ class ViewMember extends ViewRecord
                 ModerationActions::removePhoto(),
             ])->label('Profile')->button()->color('gray'),
             SubscriptionActions::grant(),
+            ModerationActions::deleteMember(),
         ];
     }
 }

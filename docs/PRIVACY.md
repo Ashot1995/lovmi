@@ -53,6 +53,9 @@ All periods are in `config/lovmi.php → retention` and enforced by `php artisan
 
 ## Account deletion (`/delete`)
 
+The same deletion runs when a super administrator deletes a member from the admin panel (reason
+required, audited as `member.delete`; the member may be told in the bot).
+
 Immediate and transactional (`AccountDeletionService`). Removed: profile, photo references,
 preferences, notification settings, consents, conversation state, likes and skips in both
 directions, blocks, notifications, referral rows,

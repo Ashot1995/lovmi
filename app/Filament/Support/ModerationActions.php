@@ -11,10 +11,17 @@ use App\Models\Profile;
 use App\Models\ProfilePhoto;
 use App\Models\Report;
 use App\Models\User;
+use App\Services\AccountDeletionService;
+use App\Services\AuditLogger;
 use App\Services\ModerationService;
+use App\Support\Html;
+use App\Telegram\TelegramApiException;
+use App\Telegram\TelegramClient;
 use Filament\Actions\Action;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
+use Filament\Forms\Components\TextInput;
+use Filament\Forms\Components\Toggle;
 use Filament\Notifications\Notification;
 use Filament\Support\Icons\Heroicon;
 use Illuminate\Database\Eloquent\Model;
@@ -106,6 +113,60 @@ class ModerationActions
                 static::resolve($report, 'Member banned.');
                 static::done('Member banned.');
             });
+    }
+
+    /**
+     * Super administrators only (members.delete). The same deletion as the member's own /delete: profile,
+     * photos, likes, matches and contact data are erased; the anonymous row and identity hash stay for the
+     * retention window, so bans, suspensions and the daily like counter still follow the person, and
+     * Premium renewal is turned off at Telegram. Optionally the member is told first.
+     */
+    public static function deleteMember(): Action
+    {
+        return static::make('deleteMember', 'Delete member', ['members.delete'], 'danger', Heroicon::OutlinedTrash)
+            ->visible(fn (Model $record): bool => Access::can('members.delete') && $record instanceof User && $record->status !== UserStatus::Deleted)
+            ->authorize(fn (Model $record): bool => Access::can('members.delete') && $record instanceof User && $record->status !== UserStatus::Deleted)
+            ->modalDescription('Permanent and cannot be undone. Erases the profile, photos, likes, matches and Telegram contact, exactly like the member\'s own /delete. '
+                .'Paid Premium time is not refunded automatically (refund it under Monetization → Payments if needed); renewal is turned off. '
+                .'To keep the person out, ban instead (a ban also works after deletion).')
+            ->modalSubmitActionLabel('Delete permanently')
+            ->schema([
+                static::reason(),
+                Toggle::make('notify')->label('Tell the member in the bot that their account was removed')->default(true),
+                TextInput::make('confirm')->label('Type DELETE to confirm')->required()->in(['DELETE'])
+                    ->validationMessages(['in' => 'Type DELETE in capital letters.']),
+            ])
+            ->action(function (Model $record, array $data): void {
+                $admin = Access::require('members.delete');
+                abort_unless(($data['confirm'] ?? null) === 'DELETE', 422);
+                $reason = mb_substr(trim((string) ($data['reason'] ?? '')), 0, 500);
+                abort_if($reason === '', 422);
+                $member = User::query()->findOrFail($record->getKey());
+                if ($member->status === UserStatus::Deleted) {
+                    static::refused('This account is already deleted.');
+
+                    return;
+                }
+                $telegramId = $member->telegram_id;
+                $locale = $member->locale ?? config('lovmi.fallback_locale');
+
+                if (! app(AccountDeletionService::class)->delete($member)) {
+                    static::refused('This account could not be deleted in its current state.');
+
+                    return;
+                }
+                app(AuditLogger::class)->log('member.delete', $member, ['reason' => $reason, 'notified' => (bool) ($data['notify'] ?? false)], $admin->id);
+
+                if (($data['notify'] ?? false) && $telegramId !== null) {
+                    try {
+                        app(TelegramClient::class)->sendMessage($telegramId, __('bot.moderation.account_removed', ['reason' => Html::e($reason)], $locale));
+                    } catch (TelegramApiException) {
+                        // The member blocked the bot or is unreachable: the deletion stands.
+                    }
+                }
+                static::done('Member deleted.');
+            })
+            ->successRedirectUrl(fn (): string => \App\Filament\Resources\Members\MemberResource::getUrl('index'));
     }
 
     public static function restore(): Action

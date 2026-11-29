@@ -350,6 +350,7 @@ return [
         'warning' => "⚠️ <b>Warning from the Lovmi moderators</b>\n\nReason: :reason\n\nPlease follow the rules. Further violations can lead to a suspension.",
         'suspended' => "⛔ <b>Your account is suspended until :until.</b>\n\nReason: :reason\n\nIf you think this is a mistake, you can appeal.",
         'banned' => "⛔ <b>Your account has been banned.</b>\n\nReason: :reason\n\nIf you think this is a mistake, you can appeal.",
+        'account_removed' => "🗑 <b>Your Lovmi account has been removed by the moderators.</b>\n\nReason: :reason\n\nYour profile, photos, likes and matches were deleted. If you think this is a mistake, contact support.",
         'restored' => '✅ Your account has been restored. Welcome back.',
         'profile_rejected' => "⚠️ <b>Your profile was not approved</b> and is not shown to others.\n\nReason: :reason\n\nEdit your profile and it will be reviewed again, or appeal.",
         'profile_approved' => '✅ Your profile was approved and is visible again.',
