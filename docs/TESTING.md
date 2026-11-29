@@ -19,12 +19,12 @@ Run on 2026-11-29, macOS arm64, PHP 8.5.7, PostgreSQL 17.12:
 
 | | |
 |---|---|
-| Tests | **265** |
-| Passed | 265 |
+| Tests | **411** |
+| Passed | 411 |
 | Failed | 0 |
 | Skipped | 0 |
-| Assertions | 5,282 |
-| Duration | ~54 s |
+| Assertions | 8,409 |
+| Duration | ~76 s |
 
 ## What is covered
 

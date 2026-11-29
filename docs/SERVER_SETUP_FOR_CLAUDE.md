@@ -286,6 +286,20 @@ The webhook endpoint is `POST /telegram/webhook`, protected by `TELEGRAM_WEBHOOK
    `payments` disabled.
 5. `tail -f storage/logs/laravel-*.log` shows no errors; `sudo -u www-data php artisan queue:failed` is empty.
 
+## 12a. Opening Premium (only with the owner's explicit approval)
+
+Payments start closed. When the owner approves:
+
+1. Set `LOVMI_PAYMENT_SUPPORT_CONTACT` in `.env` and run `sudo -u www-data php artisan optimize`.
+2. If the bot was started before this version, restart the receiver so Telegram sends
+   `pre_checkout_query` and `subscription`: `sudo -u www-data php artisan telegram:webhook set --url=…`
+   (webhook), or restart the `telegram:poll` service (polling).
+3. Run `sudo -u www-data php artisan lovmi:payments check`. Every row must say OK.
+4. Run `sudo -u www-data php artisan lovmi:payments open-premium`. It asks for confirmation.
+5. The owner makes the first real purchase from their own Telegram account; Claude never pays.
+6. Watch Admin → Monetization → Payments and Payment events. To stop immediately, run
+   `sudo -u www-data php artisan lovmi:payments close`, or switch on the emergency stop in the panel.
+
 ## 13. Backups and monitoring
 
 ```bash

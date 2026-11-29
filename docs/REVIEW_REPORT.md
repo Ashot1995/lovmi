@@ -209,6 +209,12 @@ fixed at its root cause, covered by a regression test (`tests/Feature/Bot/Review
 |---|---|---|---|---|
 | 1 | 3 (payments/concurrency/DB · admin/authorisation · bot UX/contact privacy) + translation sync | 35 | 35 | 5 + 35 = **40** |
 | 2 | 2 (payments/contact · admin/texts/runbook) | 18 | 18 | 40 + 18 = **58** |
+| 3 | 1 (whole change since e2b4746) | 6 | 6 | 58 + 6 = **64** |
+
+**The counter is not at zero; round 2 was stopped after pass 3**, as in round 1 (the arithmetic would
+require 64 consecutive clean passes). Findings fell 35 → 18 → 6, and their severity fell too: pass 3
+found no high-severity issue, only timing windows and monitoring noise. Every finding is fixed and has
+a regression test. The code should not be called "fully reviewed".
 
 ## Round 2, pass 1 (35)
 
@@ -271,3 +277,12 @@ Low
 - Low: bulk feature-switch save overwrote changes made meanwhile by another administrator → snapshot + conflict refusal.
 - Low: extend and revoke could interleave (re-checked under the lock).
 - (Settled event statuses also exclude re-delivered `successful_payment` updates.)
+
+## Round 2, pass 3 (6)
+
+- Medium: a second Stars subscription could still be charged while the first payment sat in the queue → approved checkouts are recorded (`checkout_approved_at`) and block new orders/checkouts for 30 min; a duplicate that still slips through never renews and is audited for a refund decision.
+- Medium/Low: during the 12-hour grace period Cancel said "no subscription" and a new subscription could be bought → same grace predicate as Membership.
+- Low/Medium: a paying member given longer complimentary Premium lost the Cancel button → the paid subscription's Cancel/Resume is always shown.
+- Low: reconciliation reported false "missing" payments when a run did not reach the newest transactions → reported only after a complete run.
+- Low: Telegram's refund of an unmatched charge left a permanent open item → settled as processed.
+- Low: file downloads ignored the test environment's `/test` path.

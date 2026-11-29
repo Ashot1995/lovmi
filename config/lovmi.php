@@ -97,6 +97,10 @@ return [
     // Defaults for monetisation numbers; the live values are edited in the admin panel (app_settings).
     // Feature switches live in the feature_flags table (App\Monetization\Features), not here.
     'monetization' => [
+        // Readiness check for `lovmi:payments`: highest Premium price in Stars that keeps one purchase within the
+        // ~$3 target: Stars are bought in packs, and the next pack above 100 Stars costs more than $3
+        // (100-Star pack ≈ $1.99 on the US App Store, 2026-11-29; see docs/MONETIZATION.md).
+        'premium_max_stars' => (int) env('LOVMI_PREMIUM_MAX_STARS', 100),
         'premium_daily_super_likes' => 3,
         'premium_monthly_boost_credits' => 1,
         // Anti-spam ceiling on Premium's "unlimited" likes per day.

@@ -163,3 +163,25 @@ test environment.
 
 To stop immediately: Feature switches → `emergency_stop` → enabled (refuses all checkouts; existing
 purchases keep working).
+
+### Opening Premium from the server (`lovmi:payments`)
+
+Why the bot says "Purchases are not available right now": three gates are closed by default:
+the `payments` master switch, the `premium` feature, and the `premium_monthly` product (inactive).
+
+```bash
+sudo -u www-data php artisan lovmi:payments check          # read-only readiness report
+sudo -u www-data php artisan lovmi:payments open-premium   # runs every check; opens Premium only if all pass
+sudo -u www-data php artisan lovmi:payments close          # stops new purchases (existing Premium keeps working)
+```
+
+`check` verifies: APP_KEY, APP_DEBUG off, migrations current, Redis, no failed jobs in 24 h, the
+`/paysupport` contact, production (not test) Telegram, `getMe`, that the bot receives
+`pre_checkout_query` and `subscription` updates (webhook or polling), no webhook errors, Premium
+price present and ≤ `LOVMI_PREMIUM_MAX_STARS` (default 100), emergency stop released.
+`open-premium` activates only the Premium product and turns on `premium` and `payments` (audited);
+Boost, Super Likes and extra likes stay off until switched on in the admin panel.
+
+Verified on 2026-11-29 against the real Bot API (no Stars spent): `createInvoiceLink` with
+`currency=XTR`, one price of 100 Stars and `subscription_period=2592000` is accepted by Telegram
+for @Lovmi_bot.
