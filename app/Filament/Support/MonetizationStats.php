@@ -50,7 +50,8 @@ class MonetizationStats
              COALESCE(SUM(stars) FILTER (WHERE paid_at >= ?), 0) AS gross_today,
              COALESCE(SUM(stars) FILTER (WHERE paid_at >= ?), 0) AS gross_month,
              COUNT(DISTINCT identity_hash) FILTER (WHERE status = 'paid') AS paying_users,
-             COUNT(DISTINCT identity_hash) FILTER (WHERE status = 'paid' AND kind = 'subscription') AS paying_subscribers,
+             COUNT(DISTINCT identity_hash) FILTER (WHERE status = 'paid' AND kind = 'subscription'
+                 AND identity_hash IN (SELECT u.identity_hash FROM users u WHERE u.status <> 'deleted')) AS paying_subscribers,
              COUNT(*) FILTER (WHERE kind = 'subscription' AND is_recurring AND NOT is_first_recurring) AS renewals,
              COUNT(*) FILTER (WHERE kind = 'subscription' AND paid_at <= ?) AS ended_periods",
             [$today, $month, $today, $month, $now->copy()->subDays($periodDays)],
@@ -65,7 +66,9 @@ class MonetizationStats
             [$today, $month],
         )->first();
 
-        $subscriptions = DB::table('subscriptions')->selectRaw(
+        // Only accounts that still exist: purged rows share an all-zero identity hash.
+        $subscriptions = DB::table('subscriptions')->where('identity_hash', '<>', str_repeat('0', 64))
+            ->whereIn('identity_hash', DB::table('users')->where('status', '<>', 'deleted')->select('identity_hash'))->selectRaw(
             "COUNT(DISTINCT identity_hash) FILTER (WHERE status IN ('active','cancelled') AND current_period_end > ?) AS active_members,
              COUNT(*) FILTER (WHERE status IN ('active','cancelled') AND current_period_end > ?) AS active,
              COUNT(*) FILTER (WHERE source = 'stars' AND status IN ('active','cancelled') AND current_period_end > ?) AS active_paid,

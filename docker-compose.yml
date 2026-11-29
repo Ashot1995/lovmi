@@ -19,6 +19,10 @@ x-app: &app
     REDIS_HOST: redis
     REDIS_DB: 0
     REDIS_CACHE_DB: 1
+  # Shared by app, queue, scheduler and poller: ad images and admin exports are written by one
+  # container and read or pruned by another.
+  volumes:
+    - lovmi-storage:/var/www/html/storage/app
   depends_on:
     postgres:
       condition: service_healthy
@@ -88,3 +92,4 @@ services:
 volumes:
   lovmi-postgres:
   lovmi-redis:
+  lovmi-storage:

@@ -26,6 +26,7 @@ use Filament\Forms\Components\Toggle;
 use Filament\Notifications\Notification;
 use Filament\Support\Icons\Heroicon;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Support\Facades\Cache;
 
 /**
@@ -155,9 +156,15 @@ class ModerationActions
                 // Under the member's bot lock, like their own /delete: an update being handled right now
                 // cannot recreate profile or state rows on the anonymised account afterwards.
                 $delete = fn (): bool => app(AccountDeletionService::class)->delete($member);
-                $deleted = $telegramId !== null
-                    ? Cache::lock('lovmi:tg:'.$telegramId, 90)->block(15, $delete)
-                    : $delete();
+                try {
+                    $deleted = $telegramId !== null
+                        ? Cache::lock('lovmi:tg:'.$telegramId, 90)->block(15, $delete)
+                        : $delete();
+                } catch (LockTimeoutException) {
+                    static::refused('The member is using the bot right now. Nothing was deleted; try again in a minute.');
+
+                    return;
+                }
                 if (! $deleted) {
                     static::refused('This account could not be deleted in its current state.');
 
@@ -260,6 +267,12 @@ class ModerationActions
                     static::refused($e->getMessage());
 
                     return;
+                }
+                // The page shows the photos from the record loaded for this request: drop them so the
+                // list is read again and the removed photo disappears at once.
+                static::profile($record)?->unsetRelation('photos');
+                if ($record instanceof User) {
+                    $record->unsetRelation('profile');
                 }
                 static::done('Photo removed.');
             });

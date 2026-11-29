@@ -3,6 +3,7 @@
 namespace App\Monetization;
 
 use App\Enums\NotificationType;
+use App\Enums\UserStatus;
 use App\Models\AdminUser;
 use App\Models\Payment;
 use App\Models\PaymentEvent;
@@ -222,6 +223,10 @@ class SubscriptionService
             $subscription = Subscription::query()->lockForUpdate()->findOrFail($subscription->id);
             // Re-checked under the lock: a revoke may have committed in the meantime.
             abort_unless($subscription->source === 'complimentary' && in_array($subscription->status, ['active', 'cancelled', 'expired'], true), 409);
+            // The same member checks as a grant: a live identity, an active or hidden account.
+            $member = $subscription->user_id ? User::query()->find($subscription->user_id) : null;
+            abort_unless($member !== null && $member->identity_hash === $subscription->identity_hash
+                && in_array($member->status, [UserStatus::Active, UserStatus::Hidden], true), 409);
             $base = $subscription->current_period_end->isFuture() ? $subscription->current_period_end : now();
             $subscription->update(['current_period_end' => $base->copy()->addDays($days), 'status' => $subscription->status === 'expired' ? 'active' : $subscription->status, 'ended_at' => null]);
             $this->audit->log('subscription.extend', $subscription, ['days' => $days, 'until' => $subscription->current_period_end->toIso8601String()], $admin->id);

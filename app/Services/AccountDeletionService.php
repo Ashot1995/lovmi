@@ -93,6 +93,10 @@ class AccountDeletionService
 
         if ($deleted) {
             $this->metrics->increment('accounts_deleted');
+            // Complimentary Premium is personal to the account and ends with it (paid time is kept per
+            // purchase terms §5 and comes back if the person registers again).
+            Subscription::query()->where('user_id', $user->id)->where('source', 'complimentary')
+                ->whereIn('status', ['active', 'cancelled'])->update(['status' => 'revoked', 'current_period_end' => now(), 'ended_at' => now(), 'updated_at' => now()]);
             $this->stopRenewals($user);
         }
 
