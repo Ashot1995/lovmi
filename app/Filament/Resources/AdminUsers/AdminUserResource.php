@@ -71,7 +71,7 @@ class AdminUserResource extends Resource
             Section::make('Password')->columns(2)
                 ->hidden(fn (?AdminUser $record): bool => static::isSelf($record))
                 ->description(fn (string $operation): string => $operation === 'create'
-                    ? 'At least 12 characters with upper and lower case letters, a number and a symbol. Two-factor authentication is set up at first sign-in.'
+                    ? 'At least 12 characters with upper and lower case letters, a number and a symbol. Two-factor authentication is optional (Profile → enable).'
                     : 'Leave empty to keep the current password.')
                 ->schema([
                     TextInput::make('password')->password()->autocomplete('new-password')
@@ -117,7 +117,7 @@ class AdminUserResource extends Resource
             ->visible($allowed)
             ->authorize($allowed)
             ->requiresConfirmation()
-            ->modalDescription('Removes the authenticator app and recovery codes. The administrator must enrol again at the next sign-in.')
+            ->modalDescription('Removes the authenticator app and recovery codes. The administrator then signs in with the password only and can enable two-factor again under Profile.')
             ->action(function (AdminUser $record): void {
                 Access::require('admins.manage');
                 abort_if(static::isSelf($record), 403);

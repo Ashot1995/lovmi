@@ -9,7 +9,7 @@ Russian, English.
 - **20 unique profile likes per day**, enforced in PostgreSQL and proven under real concurrency
 - Mutual matches put both people in touch directly on Telegram (username or profile link, with consent; no in-bot chat)
 - Optional Premium and purchases in Telegram Stars — implemented, switched off until activation (docs/MONETIZATION.md)
-- Reporting, blocking, appeals, human moderation in a Filament admin panel with mandatory 2FA
+- Reporting, blocking, appeals, human moderation in a Filament admin panel (optional TOTP two-factor)
 - Referral tracking without rewards, data export, immediate account deletion
 
 Status and what has and has not been verified: [docs/IMPLEMENTATION_STATUS.md](docs/IMPLEMENTATION_STATUS.md).

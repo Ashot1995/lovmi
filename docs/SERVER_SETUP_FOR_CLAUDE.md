@@ -261,8 +261,8 @@ The owner runs this and types the password; Claude must not choose it:
 cd /var/www/lovmi/app && sudo -u www-data php artisan lovmi:admin:create
 ```
 
-The owner then signs in at `https://lovmi.example.com/admin` and sets up TOTP two-factor
-authentication, which is mandatory.
+The owner then signs in at `https://lovmi.example.com/admin` with email and password. Two-factor
+authentication is optional (Profile → Authenticator app); recommended for super administrators.
 
 ## 11. Connect the bot (ask the owner first)
 

@@ -5,7 +5,6 @@ use App\Http\Controllers\Admin\PhotoController;
 use App\Http\Controllers\HealthController;
 use App\Http\Controllers\TelegramWebhookController;
 use App\Http\Middleware\VerifyTelegramSecret;
-use Filament\Auth\MultiFactor\Http\Middleware\EnsureMultiFactorAuthenticationIsEnabled;
 use Filament\Http\Middleware\Authenticate;
 use Illuminate\Cookie\Middleware\AddQueuedCookiesToResponse;
 use Illuminate\Cookie\Middleware\EncryptCookies;
@@ -40,12 +39,11 @@ Route::post('/telegram/webhook', TelegramWebhookController::class)
     ->name('telegram.webhook');
 
 // Admin photo proxy. Same session/CSRF stack as the panel ("web"), plus the panel's authentication
-// (guard "admin", active admins only) and the mandatory two-factor check. Permissions are checked in the controller.
+// (guard "admin", active admins only). Permissions are checked in the controller.
 Route::get('/admin/photos/{photo}', PhotoController::class)
     ->whereNumber('photo')
     ->middleware([
         Authenticate::class,
-        EnsureMultiFactorAuthenticationIsEnabled::class,
         // A review page shows up to 50 profiles with several photos each; file paths are cached.
         'throttle:600,1',
     ])
@@ -57,7 +55,6 @@ Route::get('/admin/exports/{file}', ExportController::class)
     ->where('file', '[a-f0-9-]{36}')
     ->middleware([
         Authenticate::class,
-        EnsureMultiFactorAuthenticationIsEnabled::class,
         'signed',
         'throttle:30,1',
     ])

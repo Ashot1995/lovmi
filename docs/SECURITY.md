@@ -29,7 +29,7 @@ REVIEW_REPORT.md.
 | Path traversal | Admin photo proxy rejects file paths containing `..`; ids are integers |
 | Credential leakage | see Secrets |
 | Excessive requests / spam | Per-member update rate limit, report, appeal, order and export limits (Redis), health throttle, content filter for links/handles/phones. The webhook has no IP throttle (Telegram uses few addresses); unauthenticated calls are rejected before any database work |
-| Unauthorised admin access | Separate guard, strong passwords (≥ 12 chars, mixed case, number, symbol), mandatory TOTP two-factor, login throttling, 30-minute session lifetime, encrypted session, no "remember me", inactive admins blocked, role-based permissions, audit log |
+| Unauthorised admin access | Separate guard, strong passwords (≥ 12 chars, mixed case, number, symbol), optional TOTP two-factor (enabled per administrator under Profile; mandatory until 2026-11-29, made optional by the owner), login throttling, 30-minute session lifetime, encrypted session, no "remember me", inactive admins blocked, role-based permissions, audit log |
 | Under-18 access | See PRIVACY.md (self-reported; three layers) |
 
 ## Admin panel
@@ -42,7 +42,11 @@ REVIEW_REPORT.md.
 - Viewing members, reports, appeals and photos, failed sign-ins and sign-outs are audit-logged.
 - Resetting another administrator's 2FA, changing their password or deactivating them deletes their
   sessions. Your own password can only be changed on the profile page, which asks for the current one.
-- The two-factor check also runs on Livewire update requests, not only on page loads.
+- Two-factor is optional. An administrator who enabled it is always challenged for the code at sign-in.
+  **Risk accepted by the owner:** without it, a leaked or guessed password alone opens the panel (member
+  personal data, moderation, refunds). Mitigations kept: strong-password rule, login throttling, short
+  encrypted sessions, inactive admins blocked, audit log. Recommended: enable 2FA at least for super
+  administrators, and restrict `/admin` by IP or VPN.
 - Nothing can be deleted from the panel: members, reports, moderation actions and audit logs are
   protected by policy.
 

@@ -24,7 +24,9 @@ class AuthenticationTest extends AdminTestCase
         $this->assertFalse($panel->hasPasswordReset());
         $this->assertTrue($panel->hasProfile());
         $this->assertSame('admin', $panel->getAuthGuard());
-        $this->assertTrue($panel->isMultiFactorAuthenticationRequired());
+        // Two-factor is available but optional.
+        $this->assertTrue($panel->hasMultiFactorAuthentication());
+        $this->assertFalse($panel->isMultiFactorAuthenticationRequired());
         $this->get('/admin/register')->assertNotFound();
         $this->get('/admin/password-reset/request')->assertNotFound();
     }
@@ -63,7 +65,7 @@ class AuthenticationTest extends AdminTestCase
         $this->assertGuest('admin');
     }
 
-    public function test_admin_without_two_factor_is_forced_to_set_it_up(): void
+    public function test_admin_without_two_factor_signs_in_with_email_and_password_only(): void
     {
         $admin = $this->admin('super_admin', twoFactor: false);
 
@@ -72,13 +74,25 @@ class AuthenticationTest extends AdminTestCase
             ->call('authenticate')
             ->assertHasNoFormErrors();
 
+        // Two-factor is optional: no code and no forced set-up.
         $this->assertAuthenticatedAs($admin, 'admin');
-        $setUp = Filament::getPanel('admin')->getSetUpRequiredMultiFactorAuthenticationUrl();
-
+        $this->assertNotNull($admin->fresh()->last_login_at);
+        $this->assertAudited('admin.login', $admin->id, $admin->id);
         foreach (['/admin', '/admin/members', '/admin/reports', '/admin/settings', '/admin/admin-users', '/admin/audit-log'] as $url) {
-            $this->get($url)->assertRedirect($setUp);
+            $this->get($url)->assertOk();
         }
-        $this->get($setUp)->assertOk();
+
+        // Logout ends the session.
+        $this->post(Filament::getPanel('admin')->getLogoutUrl())->assertRedirect();
+        $this->assertGuest('admin');
+        $this->get('/admin')->assertRedirect('/admin/login');
+        $this->assertAudited('admin.logout', $admin->id);
+    }
+
+    public function test_two_factor_can_still_be_enabled_from_the_profile(): void
+    {
+        $this->actingAs($this->admin('moderator', twoFactor: false), 'admin');
+        $this->get('/admin/profile')->assertOk()->assertSee('Authenticator app');
     }
 
     public function test_admin_with_two_factor_must_pass_the_challenge(): void
@@ -135,5 +149,16 @@ class AuthenticationTest extends AdminTestCase
         $this->assertLessThanOrEqual(30, $config['lifetime']);
         $this->assertTrue($config['http_only']);
         $this->assertContains($config['same_site'], ['lax', 'strict']);
+    }
+
+    public function test_console_reset_removes_a_lost_authenticator(): void
+    {
+        $admin = $this->admin('super_admin');
+        $this->artisan('lovmi:admin:reset-2fa', ['email' => $admin->email, '--force' => true])->assertSuccessful();
+
+        $this->assertNull($admin->fresh()->getAppAuthenticationSecret());
+        $this->assertAudited('admin.reset_2fa');
+        Livewire::test(Login::class)->fillForm(['email' => $admin->email, 'password' => self::PASSWORD])->call('authenticate')->assertHasNoFormErrors();
+        $this->assertAuthenticatedAs($admin, 'admin');
     }
 }

@@ -107,7 +107,7 @@ class AdminUsersAndSettingsTest extends AdminTestCase
         Livewire::test(ListAdminUsers::class)->assertActionHidden(TestAction::make('resetTwoFactor')->table($admin));
     }
 
-    public function test_reset_two_factor_forces_re_enrolment(): void
+    public function test_reset_two_factor_removes_the_authenticator(): void
     {
         $admin = $this->signIn('super_admin');
         $target = $this->admin('moderator');
@@ -121,8 +121,9 @@ class AdminUsersAndSettingsTest extends AdminTestCase
         $this->assertNull($target->getAppAuthenticationRecoveryCodes());
         $this->assertAudited('admin.reset_2fa', $admin->id, $target->id);
 
+        // Two-factor is optional: after a reset the administrator signs in with the password only.
         $this->actingAs($target, 'admin');
-        $this->get('/admin')->assertRedirect('/admin/multi-factor-authentication/set-up');
+        $this->get('/admin')->assertOk();
     }
 
     public function test_moderator_cannot_manage_admins_or_settings(): void

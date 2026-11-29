@@ -32,7 +32,6 @@ use App\Policies\SubscriptionPolicy;
 use App\Policies\UserPolicy;
 use App\Services\AuditLogger;
 use Filament\Auth\MultiFactor\App\AppAuthentication;
-use Filament\Auth\MultiFactor\Http\Middleware\EnsureMultiFactorAuthenticationIsEnabled;
 use Filament\Http\Middleware\Authenticate;
 use Filament\Http\Middleware\AuthenticateSession;
 use Filament\Http\Middleware\DisableBladeIconComponents;
@@ -52,7 +51,6 @@ use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\View\Middleware\ShareErrorsFromSession;
-use Livewire\Livewire;
 
 class AdminPanelProvider extends PanelProvider
 {
@@ -67,9 +65,11 @@ class AdminPanelProvider extends PanelProvider
             // No registration and no public password reset: accounts come from the CLI or an administrator.
             ->login(Login::class)
             ->profile()
+            // Two-factor authentication is optional (owner decision, 2026-11-29): administrators can enable
+            // an authenticator app under their profile; once enabled, every sign-in asks for the code.
             ->multiFactorAuthentication([
                 AppAuthentication::make()->recoverable(),
-            ], isRequired: true)
+            ], isRequired: false)
             // A resource without a complete policy is a programming error, never an open door.
             ->strictAuthorization()
             ->globalSearch(false)
@@ -136,9 +136,6 @@ class AdminPanelProvider extends PanelProvider
                 app(AuditLogger::class)->log('admin.logout', $event->user, [], $event->user->id);
             }
         });
-        // Livewire update requests re-run this middleware too, so a removed authenticator takes effect
-        // on an already-open page, not only on the next full page load.
-        Livewire::addPersistentMiddleware([EnsureMultiFactorAuthenticationIsEnabled::class]);
 
         Event::listen(LoginEvent::class, function (LoginEvent $event): void {
             if ($event->guard !== 'admin' || ! $event->user instanceof AdminUser) {

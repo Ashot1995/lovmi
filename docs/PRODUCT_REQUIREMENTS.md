@@ -160,7 +160,7 @@ reminder (at most one per 7 days, on by default, can be switched off). Queued, i
 preferences; during quiet hours messages arrive silently and reminders are not sent.
 
 ### 4.12 Admin panel
-Filament panel at `/admin`, separate `admin_users` with mandatory TOTP two-factor, roles and
+Filament panel at `/admin`, separate `admin_users` with TOTP two-factor (optional since 2026-11-29), roles and
 permissions, audit log, dashboard with database-backed metrics, user search, report queue, profile
 review queue, appeals, moderation history, settings.
 

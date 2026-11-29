@@ -24,7 +24,7 @@ showed it working. Nothing here was verified in production; nothing has been dep
 | Referrals (no rewards) | Done, verified | ReferralTest |
 | Reporting, blocking, appeals | Done, verified | SafetyAndPrivacyTest |
 | Moderation workflows | Done, verified | Admin tests, regression tests |
-| Admin panel (Filament, RBAC, mandatory TOTP, audit log, dashboard) | Done, verified by tests; **not clicked through in a browser** | 60 admin tests; login page loads (curl) |
+| Admin panel (Filament, RBAC, optional TOTP, audit log, dashboard) | Done, verified by tests; **not clicked through in a browser** | 60 admin tests; login page loads (curl) |
 | Localization hy / ru / en | Done, verified for completeness and consistency; **needs a native-speaker read** | LocalizationTest |
 | Privacy: export, hiding, deletion, retention | Done, verified | SafetyAndPrivacyTest, regression tests |
 | Analytics and health checks | Done, verified | `/health`, `lovmi:health`, dashboard tests |

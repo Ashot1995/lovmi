@@ -51,7 +51,7 @@ class CreateAdmin extends Command
         $admin->roles()->attach($role);
         $audit->log('admin.create', $admin, ['role' => $role->name, 'via' => 'console']);
 
-        $this->info("Administrator created with role {$role->name}. Two-factor authentication is set up at first sign-in.");
+        $this->info("Administrator created with role {$role->name}. Two-factor authentication is optional and can be enabled under Profile.");
 
         return self::SUCCESS;
     }

@@ -31,14 +31,13 @@ class PhotoProxyTest extends AdminTestCase
         Http::assertNothingSent();
     }
 
-    public function test_admin_without_two_factor_is_sent_to_set_up(): void
+    public function test_admin_without_two_factor_can_view_photos(): void
     {
-        $this->fakeTelegram();
+        $this->fakeFile();
         $photo = $this->photo();
         $this->actingAs($this->admin('moderator', twoFactor: false), 'admin');
 
-        $this->get('/admin/photos/'.$photo->id)->assertRedirect('/admin/multi-factor-authentication/set-up');
-        Http::assertNothingSent();
+        $this->get('/admin/photos/'.$photo->id)->assertOk();
     }
 
     public function test_forbidden_without_permission_and_for_inactive_admins(): void

@@ -19,7 +19,7 @@ scheduler under systemd or Supervisor. `docker-compose.yml` can serve as a base 
 5. Queue worker: `php artisan queue:work redis --tries=3 --max-time=3600` (supervised, ≥ 2 processes).
 6. Scheduler: cron `* * * * * php artisan schedule:run`.
 7. Create the first administrator: `php artisan lovmi:admin:create`.
-8. Restrict `/admin` (VPN or IP allow-list) in addition to the login and 2FA.
+8. Restrict `/admin` (VPN or IP allow-list) in addition to the login (2FA is optional; enable it at least for super administrators).
 9. Switch the bot to the webhook — only after stopping every poller:
    `php artisan telegram:webhook info` → `php artisan telegram:webhook set --url=https://your-host`.
 10. `php artisan telegram:setup --descriptions`.
