@@ -20,9 +20,4 @@ class Referral extends Model
             'activated_at' => 'datetime',
         ];
     }
-
-    public function referrer(): BelongsTo
-    {
-        return $this->belongsTo(User::class, 'referrer_id');
-    }
 }
