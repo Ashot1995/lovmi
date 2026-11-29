@@ -13,6 +13,7 @@ use App\Services\MatchService;
 use App\Services\Metrics;
 use App\Services\TelegramContact;
 use App\Support\Html;
+use App\Telegram\Handlers\MatchesHandler;
 use App\Telegram\Keyboard;
 use App\Telegram\ProfileCard;
 use App\Telegram\TelegramApiException;
@@ -259,10 +260,9 @@ class SendNotification implements ShouldQueue
 
                 return [
                     self::matchCaption($t('notify.match', ['name' => Html::e($profile->display_name)]), $profile, $locale, $line),
-                    // One button: the other person's Telegram profile. Free for everyone (no Premium needed).
-                    $url !== null
-                        ? Keyboard::inline([[['text' => $t('buttons.open_telegram_of', ['name' => $profile->display_name]), 'url' => $url]]])
-                        : null,
+                    // The other person's Telegram profile (or "check again"), plus Block / Report / Unmatch.
+                    // Free for everyone: no Premium needed to reach or leave a match.
+                    Keyboard::inline(MatchesHandler::safetyRows($t, $match->public_id, $url, $profile->display_name)),
                     $profile->photos()->value('telegram_file_id'),
                 ];
 

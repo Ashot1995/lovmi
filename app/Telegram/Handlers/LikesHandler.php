@@ -66,6 +66,11 @@ class LikesHandler
             // Free members in Premium-only mode: the real number, no profile data, an honest upgrade offer.
             $count = $this->discovery->receivedLikes($user)->count();
             $ctx->clearState();
+            if ($count === 0) {
+                $ctx->send($ctx->t('received.empty'), Keyboard::inline([[[$ctx->t('buttons.keep_browsing'), 'menu:search']]]));
+
+                return;
+            }
             app(PremiumHandler::class)->offer($ctx, $ctx->t('offer.likes', ['count' => $count]));
 
             return;

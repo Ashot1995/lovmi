@@ -36,6 +36,12 @@ class MatchesHandler
     {
         $ctx->clearState();
         $count = $this->matches->activeFor($ctx->user)->count();
+        if ($count === 0) {
+            // Nothing to unlock: no sales pitch for an empty list.
+            $ctx->send($ctx->t('matches.empty'), Keyboard::inline([[[$ctx->t('buttons.keep_browsing'), 'menu:search']]]));
+
+            return;
+        }
         app(PremiumHandler::class)->offer($ctx, $ctx->t('offer.matches', ['count' => $count]));
     }
 
@@ -97,7 +103,8 @@ class MatchesHandler
         }
         // Premium on the server, for every button (also old or forged ones). Unmatch, Block and Report stay
         // possible from a card already on screen: safety and leaving a match are never behind a paywall.
-        if (! in_array($action, ['unmatch', 'unmatch_yes', 'block', 'block_yes', 'report'], true) && ! $this->hasAccess($ctx)) {
+        // "contact" re-sends what the free match notification already gave (name, contact, safety buttons).
+        if (! in_array($action, ['contact', 'unmatch', 'unmatch_yes', 'block', 'block_yes', 'report'], true) && ! $this->hasAccess($ctx)) {
             $ctx->answer($ctx->t('offer.premium_section'), true);
             $this->offer($ctx);
 
@@ -117,10 +124,21 @@ class MatchesHandler
         $id = $match->public_id;
         $name = Html::e($partner->profile->display_name);
         $confirm = fn (string $text, string $yes) => $ctx->send($text, Keyboard::inline([
-            [[$ctx->t('buttons.yes'), "m:{$yes}:{$id}"], [$ctx->t('buttons.no'), "m:view:{$id}"]],
+            [[$ctx->t('buttons.yes'), "m:{$yes}:{$id}"], [$ctx->t('buttons.no'), "m:contact:{$id}"]],
         ]));
 
         switch ($action) {
+            case 'contact':
+                // Free for everyone: the same contact hand-over as the match notification, re-checked now
+                // (e.g. after the person set a username), with Block / Report / Unmatch.
+                $ctx->clearState();
+                $this->contact->check($partner, true);
+                $contact = $this->contact->forMatch($partner);
+                $ctx->send($ctx->t('matches.contact_card', ['name' => $name])."\n\n".$this->contactLine($ctx, $contact),
+                    Keyboard::inline(self::safetyRows($ctx, $id, $contact['url'])));
+
+                return;
+
             case 'view':
                 $ctx->clearState();
                 $profile = $partner->profile->load(['photos', 'city']);
@@ -204,5 +222,24 @@ class MatchesHandler
             $contact['url'] !== null => $ctx->t('matches.contact_link'),
             default => $ctx->t('matches.contact_unavailable'),
         };
+    }
+
+    /**
+     * Buttons for a match outside the Premium list (match notification, contact card): the Telegram profile,
+     * "check again" when no contact is available yet, and Block / Report / Unmatch, which are always free.
+     *
+     * @return list<list<array{0: string, 1: string}|array{text: string, url: string}>>
+     */
+    public static function safetyRows(Context|\Closure $t, string $matchId, ?string $url, ?string $name = null): array
+    {
+        $tr = $t instanceof Context ? fn (string $k, array $r = []) => $t->t($k, $r) : $t;
+
+        return array_values(array_filter([
+            $url !== null
+                ? [['text' => $name !== null ? $tr('buttons.open_telegram_of', ['name' => $name]) : $tr('buttons.open_telegram'), 'url' => $url]]
+                : [[$tr('buttons.contact_check_again'), 'm:contact:'.$matchId]],
+            [[$tr('buttons.block'), 'm:block:'.$matchId], [$tr('buttons.report'), 'm:report:'.$matchId]],
+            [[$tr('buttons.unmatch'), 'm:unmatch:'.$matchId]],
+        ]));
     }
 }
