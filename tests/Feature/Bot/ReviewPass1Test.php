@@ -142,13 +142,14 @@ class ReviewPass1Test extends MonetizationTestCase
 
     public function test_boosts_queue_after_all_boosts_already_bought(): void
     {
+        $this->freezeTime(); // exact timestamps below (PHPUnit 12 has no delta argument on assertEquals)
         $member = User::factory()->member()->create();
         $boosts = app(BoostService::class);
         $boosts->activate($member, 30, 'purchase');
         $boosts->activate($member, 1440, 'purchase');
         $third = $boosts->activate($member, 30, 'purchase');
 
-        $this->assertEquals(now()->addMinutes(30 + 1440)->getTimestamp(), $third->starts_at->getTimestamp(), '', 2);
+        $this->assertSame(now()->addMinutes(30 + 1440)->getTimestamp(), $third->starts_at->getTimestamp());
         $this->assertSame(1500, $boosts->remainingMinutes($member));
     }
 

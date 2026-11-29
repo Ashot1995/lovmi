@@ -43,7 +43,7 @@ erDiagram
 | Table | Purpose | Notable constraints |
 |---|---|---|
 | `users` | Telegram member account | `telegram_id` partial unique index (`WHERE telegram_id IS NOT NULL`, null after deletion — partial so clearing it never takes a key-level lock); `public_id`, `referral_code` unique; status CHECK |
-| `profiles` | Public profile, one per user | `user_id` unique; CHECK birth date ≥ 18 years before publication (`published_at`); CHECK complete ⇒ name, birth date, gender, country, ≥1 photo; CHECK bio ≤ 500; lat/lng ranges |
+| `profiles` | Public profile, one per user | `user_id` unique; `age_years` + `age_set_on` (entered age, 18–100; current age = age_years + full years since age_set_on) or, for profiles created before 2026-11-29, `birth_date` (CHECK ≥ 18 years before publication); CHECK complete ⇒ name, age or birth date, gender, country, ≥1 photo; CHECK bio ≤ 500; lat/lng ranges |
 | `profile_photos` | Telegram `file_id`s | unique `(profile_id, file_unique_id)`; position 0–5 |
 | `user_preferences` | Who to discover | CHECK 18 ≤ min ≤ max ≤ 99; distance 1–20000 or null |
 | `notification_preferences` | Switches, quiet hours, time zone | CHECK quiet hours valid |

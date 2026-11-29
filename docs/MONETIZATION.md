@@ -9,8 +9,9 @@ Nothing can be bought until the `payments` switch is turned on in the admin pane
 | Feature | Free | Premium | Switch (admin → Monetization → Feature switches) |
 |---|---|---|---|
 | Daily likes | 20 unique (unchanged) | Unlimited (fair-use ceiling, default 500/day) | `premium` |
-| Browsing, skipping, matches, direct Telegram contact with matches | ✅ | ✅ | — (always free) |
-| See who liked you | ✅ today; Free sees only the count once switched to Premium-only | ✅ | `who_liked_me`: everyone / premium / disabled |
+| Browsing, skipping, matches, match notification (photo, name, age, city, description, Telegram profile button) | ✅ | ✅ | — (always free) |
+| "My matches" list (open any match again) | offer with price (count only) | ✅ | `my_matches`: premium (default since 2026-11-29) / everyone |
+| See who liked you | offer with price (count only) | ✅ | `who_liked_me`: premium (default since 2026-11-29) / everyone / disabled |
 | Undo last skip | — | ✅ (default 20/day, within 60 min) | `undo_skip` |
 | Priority visibility | — | ✅ (bounded ranking bonus) | `priority_visibility` |
 | Basic filters (gender, age, distance) | ✅ | ✅ | — |
