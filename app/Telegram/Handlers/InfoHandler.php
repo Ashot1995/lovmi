@@ -18,7 +18,9 @@ class InfoHandler
 
     public function terms(Context $ctx, ?string $argument = null): void
     {
-        $ctx->send($ctx->t('legal.terms', ['version' => config('lovmi.legal.terms_version'), 'limit' => app(\App\Services\DailyLikeAllowance::class)->limit()]));
+        $ctx->send($ctx->t('legal.terms', ['version' => config('lovmi.legal.terms_version'), 'limit' => app(\App\Services\DailyLikeAllowance::class)->limit()]),
+            // The terms point to the purchase terms: they must be reachable even while nothing is on sale.
+            \App\Telegram\Keyboard::inline([[[$ctx->t('buttons.read_purchase_terms'), 'info:purchase']]]));
     }
 
     public function callback(Context $ctx, array $args): void

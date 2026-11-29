@@ -82,7 +82,9 @@ class DiscoveryHandler
         $rows = [
             [[$ctx->t('buttons.like'), "d:like:{$id}"], [$ctx->t('buttons.skip'), "d:skip:{$id}"]],
             array_values(array_filter([
-                $features->isOn('super_like') ? [$ctx->t('buttons.super_like'), "d:super:{$id}"] : null,
+                // Also when the feature is off: Super Likes already bought stay usable.
+                $features->isOn('super_like') || app(\App\Monetization\Balances::class)->get($user->identity_hash, 'super_likes') > 0
+                    ? [$ctx->t('buttons.super_like'), "d:super:{$id}"] : null,
                 app(\App\Monetization\UndoService::class)->available($user) ? [$ctx->t('buttons.undo'), 'd:undo'] : null,
             ])),
             array_values(array_filter([
@@ -114,6 +116,14 @@ class DiscoveryHandler
         $action = $args[0] ?? '';
         $publicId = $args[1] ?? '';
         $user = $ctx->user;
+
+        // Reporting is always possible, even when the member's own profile is hidden or under review.
+        if ($action === 'report') {
+            $target = User::query()->where('public_id', $publicId)->where('status', '!=', 'deleted')->first();
+            $target ? app(SafetyHandler::class)->begin($ctx, $target, 'discovery') : $ctx->answer($ctx->t('errors.profile_unavailable'), true);
+
+            return;
+        }
 
         if ($user->status !== UserStatus::Active) {
             $ctx->answer($ctx->t('discovery.hidden'), true);

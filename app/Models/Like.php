@@ -25,9 +25,4 @@ class Like extends Model
     {
         return $this->belongsTo(User::class, 'liker_id');
     }
-
-    public function liked(): BelongsTo
-    {
-        return $this->belongsTo(User::class, 'liked_id');
-    }
 }

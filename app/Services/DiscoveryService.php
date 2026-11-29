@@ -84,6 +84,7 @@ class DiscoveryService
               AND NOT EXISTS (SELECT 1 FROM blocks b WHERE b.blocker_id = :me5 AND b.blocked_id = u.id)
               AND NOT EXISTS (SELECT 1 FROM blocks b2 WHERE b2.blocker_id = u.id AND b2.blocked_id = :me6){$box}{$filterSql}
               AND NOT EXISTS (SELECT 1 FROM profile_skips s WHERE s.skipper_id = :me7 AND s.skipped_id = u.id AND s.skipped_at > :skip_since)
+              AND NOT EXISTS (SELECT 1 FROM reports r WHERE r.reporter_id = :me9 AND r.reported_user_id = u.id)
               AND (
                     (g.dist IS NOT NULL AND g.dist <= COALESCE(:my_max::float, 1e9) AND g.dist <= COALESCE(cp.max_distance_km, 1e9))
                  OR (g.dist IS NULL AND ((:my_max2::float IS NULL AND cp.max_distance_km IS NULL) OR p.city_key = :city_key))
@@ -101,7 +102,7 @@ class DiscoveryService
 
         $bindings = [
             'me' => $viewer->id, 'me2' => $viewer->id, 'me3' => $viewer->id, 'me4' => $viewer->id,
-            'me5' => $viewer->id, 'me6' => $viewer->id, 'me7' => $viewer->id, 'me8' => $viewer->id,
+            'me5' => $viewer->id, 'me6' => $viewer->id, 'me7' => $viewer->id, 'me8' => $viewer->id, 'me9' => $viewer->id,
             'country' => $profile->country_code,
             'youngest_birth' => $today->subYears($prefs->min_age)->toDateString(),
             'oldest_birth' => $today->subYears($prefs->max_age + 1)->toDateString(),

@@ -23,7 +23,7 @@ return [
         'paysupport' => 'Help with payments',
     ],
     'bot' => [
-        'short_description' => 'Lovmi — meet new people nearby. Free, 18+.',
+        'short_description' => 'Lovmi - meet new people nearby. Free, 18+.',
         'description' => 'Lovmi helps adults meet new people. Create a profile, discover people near you, and when you both like each other you are put in touch on Telegram. Free to use. 18+ only.',
     ],
     'welcome' => [
@@ -206,7 +206,6 @@ return [
         'cancelled' => 'Registration cancelled and your draft was removed. Send /start whenever you want to begin again.',
         'published_premoderation' => "🎉 <b>Your profile is submitted!</b>\n\nA moderator will review it shortly. You can browse once it is approved.",
         'intention' => "<b>What are you looking for?</b>\n\nThis is optional and shown on your profile. You can change it any time.",
-        'contact' => 'Telegram contact',
     ],
     'validation' => [
         'text_expected' => 'Please send a text message.',
@@ -371,7 +370,7 @@ return [
         'underage_lifted' => '✅ Your age has been confirmed and the under-18 lock was lifted. Send /start to create your profile.',
     ],
     'account' => [
-        'delete_confirm' => "<b>Delete your account?</b>\n\nYour profile, photos, likes and settings are removed immediately, and your matches end. This cannot be undone.\n\nTo prevent abuse, a pseudonymous record (without your name, photos or Telegram account) with reports and moderation decisions about the account is kept for up to 90 days.\n\nConversations you had on Telegram are not part of Lovmi and are not deleted: Lovmi cannot delete messages in Telegram chats.",
+        'delete_confirm' => "<b>Delete your account?</b>\n\nYour profile, photos, likes and settings are removed immediately, and your matches end. This cannot be undone.\n\nTo prevent abuse, a pseudonymous record (without your name, photos or Telegram account) with reports and moderation decisions about the account is kept for up to 90 days (up to a year after an under-18 declaration).\n\nConversations you had on Telegram are not part of Lovmi and are not deleted: Lovmi cannot delete messages in Telegram chats.",
         'deleted' => "Your account has been deleted. Thank you for trying Lovmi.\n\nSend /start if you ever want to come back.",
         'delete_cancelled' => 'Nothing was deleted.',
         'hidden' => '🙈 Your profile is now hidden. Your matches stay, but nobody new can discover you.',

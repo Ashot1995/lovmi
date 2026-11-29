@@ -25,9 +25,4 @@ class Referral extends Model
     {
         return $this->belongsTo(User::class, 'referrer_id');
     }
-
-    public function referredUser(): BelongsTo
-    {
-        return $this->belongsTo(User::class, 'referred_user_id');
-    }
 }

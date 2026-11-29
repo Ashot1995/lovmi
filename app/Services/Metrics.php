@@ -20,10 +20,4 @@ class Metrics
             // Analytics must never break a user-facing operation.
         }
     }
-
-    public function total(string $metric, ?string $fromDay = null): int
-    {
-        return (int) DB::table('metric_counters')->where('metric', $metric)
-            ->when($fromDay, fn ($query) => $query->where('day', '>=', $fromDay))->sum('value');
-    }
 }

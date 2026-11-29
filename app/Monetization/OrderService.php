@@ -13,7 +13,7 @@ class OrderService
 {
     public const OK = 'ok';
 
-    public function __construct(private readonly Catalog $catalog, private readonly Membership $membership) {}
+    public function __construct(private readonly Catalog $catalog) {}
 
     /**
      * Creates an order at the product's current price. Never grants anything: benefits are only

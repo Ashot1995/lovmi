@@ -31,11 +31,6 @@ class TelegramApiException extends RuntimeException
         return $this->errorCode === 400 && str_contains(strtolower($this->description), 'chat not found');
     }
 
-    public function isMessageNotModified(): bool
-    {
-        return $this->errorCode === 400 && str_contains(strtolower($this->description), 'not modified');
-    }
-
     /** Stale callback query or message that can no longer be edited/deleted: safe to ignore. */
     public function isStaleInteraction(): bool
     {

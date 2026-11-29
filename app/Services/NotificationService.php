@@ -73,9 +73,4 @@ class NotificationService
     {
         $this->notify($user, NotificationType::Moderation, "mod:{$kind}:{$key}", ['kind' => $kind] + $payload);
     }
-
-    public function pendingCount(): int
-    {
-        return Notification::query()->where('status', 'pending')->count();
-    }
 }

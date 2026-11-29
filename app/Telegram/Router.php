@@ -124,7 +124,7 @@ class Router
 
                 return;
             }
-            // Leaving a member flow (chat, edit, report) by choosing something else ends that flow.
+            // Leaving a member flow (edit, report, …) by choosing something else ends that flow.
             if ($user->isMember() && ! in_array($command, self::NEUTRAL, true)) {
                 $ctx->clearState();
             }

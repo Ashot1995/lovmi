@@ -79,6 +79,12 @@ class SendNotification implements ShouldQueue
 
             return;
         }
+        // Rows of the removed internal chat (kept as enum cases only so stored rows still load).
+        if (in_array($notification->type, [NotificationType::MessageReceived, NotificationType::ContactShared], true)) {
+            $this->finish($notification, 'skipped', 'chat_removed');
+
+            return;
+        }
         $muted = ! $this->wanted($user, $notification->type);
         // Notifications the member switched off are skipped.
         if ($muted) {
@@ -251,10 +257,6 @@ class SendNotification implements ShouldQueue
                         : Keyboard::inline([[[$t('buttons.view_profile'), 'm:view:'.$match->public_id]]]),
                     $other->profile->photos()->value('telegram_file_id'),
                 ];
-
-            case NotificationType::MessageReceived:
-            case NotificationType::ContactShared:
-                return null;
 
             case NotificationType::Moderation:
                 $kind = (string) ($payload['kind'] ?? '');

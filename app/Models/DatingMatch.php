@@ -18,16 +18,6 @@ class DatingMatch extends Model
         ];
     }
 
-    public function userLow(): BelongsTo
-    {
-        return $this->belongsTo(User::class, 'user_low_id');
-    }
-
-    public function userHigh(): BelongsTo
-    {
-        return $this->belongsTo(User::class, 'user_high_id');
-    }
-
     public function isActive(): bool
     {
         return $this->status === 'active';

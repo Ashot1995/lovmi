@@ -18,9 +18,4 @@ class Subscription extends Model
     {
         return $this->belongsTo(User::class);
     }
-
-    public function isCurrent(): bool
-    {
-        return in_array($this->status, ['active', 'cancelled'], true) && $this->current_period_end->isFuture();
-    }
 }

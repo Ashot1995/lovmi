@@ -69,11 +69,6 @@ class User extends Model
         return $this->hasMany(Report::class, 'reported_user_id');
     }
 
-    public function appeals(): HasMany
-    {
-        return $this->hasMany(Appeal::class);
-    }
-
     public function isActive(): bool
     {
         return $this->status === UserStatus::Active;

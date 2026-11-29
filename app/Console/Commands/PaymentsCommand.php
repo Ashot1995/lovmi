@@ -114,7 +114,9 @@ class PaymentsCommand extends Command
         }
 
         DB::transaction(function () use ($features) {
-            Product::query()->where('code', 'premium_monthly')->update(['is_active' => true, 'updated_at' => now()]);
+            $product = Product::query()->where('code', 'premium_monthly')->firstOrFail();
+            $product->update(['is_active' => true]);
+            app(\App\Monetization\FinancialAudit::class)->log('product.activate', $product, ['code' => 'premium_monthly', 'via' => 'console']);
             // Features::set writes both audit trails and clears the cache.
             $features->set('premium', 'enabled', null);
             $features->set('payments', 'enabled', null);

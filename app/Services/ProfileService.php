@@ -69,7 +69,8 @@ class ProfileService
         if ($date === null || $date->isFuture()) {
             return self::BIRTH_INVALID;
         }
-        $age = $date->diffInYears(CarbonImmutable::today('UTC'));
+        // Whole years (Carbon 3 returns a fraction): 99 years and some days is still 99.
+        $age = (int) floor($date->diffInYears(CarbonImmutable::today('UTC')));
         if ($age > (int) config('lovmi.max_age')) {
             return self::BIRTH_INVALID;
         }
@@ -369,6 +370,9 @@ class ProfileService
             $locked->forceFill(['status' => UserStatus::Active, 'registered_at' => $locked->registered_at ?? now()])->save();
             $locked->conversationState()->delete();
             $this->referrals->markProfileCompleted($locked);
+            // Re-registering must not escape an automatic hold: open reports carried over from the
+            // previous account of the same person are counted again.
+            app(ReportService::class)->holdIfHeavilyReported($locked);
 
             return true;
         });

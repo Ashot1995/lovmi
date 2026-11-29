@@ -96,12 +96,6 @@ class TelegramContact
         return $user->contact_consent_at !== null;
     }
 
-    /** Contact usable and consented: required to be discoverable (and so to match). */
-    public function ready(User $user): bool
-    {
-        return $this->hasConsented($user) && $user->contact_method !== null && $user->telegram_id !== null;
-    }
-
     public function consent(User $user): void
     {
         $version = config('lovmi.legal.privacy_version');

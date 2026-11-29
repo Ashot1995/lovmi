@@ -86,7 +86,8 @@ class ReportService
     }
 
     /** Several independent open reports take a profile out of discovery until a human looks at it. */
-    private function holdIfHeavilyReported(User $target): void
+    /** Also run when a profile is published: reports carried over from a deleted account still count. */
+    public function holdIfHeavilyReported(User $target): void
     {
         // Lock first, then count: a report filed at the same moment has committed by the time the
         // lock is granted, so simultaneous reports cannot both miss the threshold. A moderator

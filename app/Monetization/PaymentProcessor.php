@@ -160,6 +160,11 @@ class PaymentProcessor
 
     private function processLocked(PaymentEvent $event): string
     {
+        // One lock order for a charge everywhere: its pay: event first, then its refund: event. A refund
+        // processed while the payment is being processed waits instead of deadlocking.
+        if ($event->type === 'refund') {
+            PaymentEvent::query()->where('event_key', 'pay:'.$event->telegram_payment_charge_id)->lockForUpdate()->first();
+        }
         $event = PaymentEvent::query()->lockForUpdate()->findOrFail($event->id);
         // Settled: processed, refunded from the admin panel, or being refunded right now.
         if (in_array($event->status, ['processed', 'refunded', 'refunding'], true)) {
@@ -188,6 +193,14 @@ class PaymentProcessor
             // Money was taken but nothing matches: never grant; leave it for reconciliation / refund.
             $this->audit->log('payment.unmatched', $event, ['problem' => $problem, 'stars' => $event->total_amount]);
             $this->metrics->increment('payments_unmatched');
+            // Telegram already refunded this charge (its refund event arrived first): nothing is left to decide.
+            $refundEvent = PaymentEvent::query()->where('event_key', 'refund:'.$event->telegram_payment_charge_id)
+                ->whereIn('status', ['received', 'unmatched', 'failed'])->lockForUpdate()->first();
+            if ($refundEvent !== null) {
+                $this->finish($refundEvent, 'processed', null, 'refunded');
+
+                return $this->finish($event, 'refunded', $problem, 'unmatched');
+            }
 
             return $this->finish($event, 'unmatched', $problem, 'unmatched');
         }

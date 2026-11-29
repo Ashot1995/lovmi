@@ -12,7 +12,7 @@ use Illuminate\Support\Facades\DB;
  * Permanent account deletion. Runs immediately and in one transaction.
  *
  * Erased: profile, photos references, preferences, consents, conversation state, likes, skips,
- * blocks, messages, notifications, referral links, Telegram id and username.
+ * blocks, notifications, referral links, Telegram id and username.
  * Kept (see docs/PRIVACY.md): an anonymous user row so reports and moderation history about the
  * account stay consistent, the keyed identity hash for the abuse-prevention retention window, and
  * the daily like counter (keyed by that hash, so deleting cannot reset the limit).
@@ -29,7 +29,7 @@ class AccountDeletionService
         }
 
         $deleted = DB::transaction(function () use ($user, $stillEligible) {
-            // NO KEY UPDATE: concurrent FK inserts (chat, notifications) that take KEY SHARE on this row do not wait on it.
+            // NO KEY UPDATE: concurrent FK inserts (likes, notifications) that take KEY SHARE on this row do not wait on it.
             $user = User::query()->lock('for no key update')->findOrFail($user->id);
             // Re-checked under the lock: a second delete, or an account that became active meanwhile.
             if ($user->status === UserStatus::Deleted || ($stillEligible !== null && ! $stillEligible($user))) {
@@ -75,6 +75,11 @@ class AccountDeletionService
                 'telegram_id' => null,
                 'telegram_username' => null,
                 'telegram_language_code' => null,
+                'contact_consent_at' => null,
+                'contact_method' => null,
+                'contact_checked_at' => null,
+                'last_skipped_user_id' => null,
+                'last_skipped_at' => null,
                 'suspended_until' => $wasRestricted ? $user->suspended_until : null,
                 'deleted_at' => now(),
             ])->save();

@@ -160,19 +160,19 @@ class LikeService
         });
     }
 
-    /** Included daily Super Likes (Premium) first, then the purchased balance, as the feature mode allows. */
+    /**
+     * Included daily Super Likes (Premium, as the feature mode allows) first, then the purchased balance.
+     * Purchased Super Likes stay usable whatever the switch says (purchase terms §4: they do not expire);
+     * the switch controls sales and the included allowance only.
+     */
     private function takeSuperLike(User $liker, \App\Models\DailyLikeUsage $usage, bool $premium): ?string
     {
         $mode = $this->features->mode('super_like');
-        if ($mode === 'disabled') {
-            return null;
-        }
         if ($premium && in_array($mode, ['premium', 'premium_purchase'], true)
             && $this->allowance->consumeSuper($usage, app(Settings::class)->int('premium.daily_super_likes'))) {
             return 'included';
         }
-        if (in_array($mode, ['purchase', 'premium_purchase'], true)
-            && $this->balances->debit($liker->identity_hash, 'super_likes', 1, 'super_like')) {
+        if ($this->balances->debit($liker->identity_hash, 'super_likes', 1, 'super_like')) {
             return 'purchased';
         }
 
