@@ -7,6 +7,7 @@ use App\Enums\InterestedIn;
 use App\Models\City;
 use App\Models\Profile;
 use App\Services\ContentFilter;
+use App\Services\Eligibility;
 use App\Services\GeoService;
 use App\Services\ProfileService;
 use App\Services\ReferralService;
@@ -654,7 +655,7 @@ class RegistrationFlow
         $ctx->user->refresh();
         $ctx->clearState();
         // Held at publish (open reports carried over from an earlier account): never claim the profile is live.
-        $held = ! in_array($ctx->user->profile?->fresh()?->moderation_status?->value, app(\App\Services\Eligibility::class)->visibleModerationStatuses(), true);
+        $held = ! in_array($ctx->user->profile?->fresh()?->moderation_status?->value, app(Eligibility::class)->visibleModerationStatuses(), true);
         app(MenuHandler::class)->show($ctx, $ctx->t($held || config('lovmi.moderation.premoderation') ? 'registration.published_premoderation' : 'registration.published'));
     }
 

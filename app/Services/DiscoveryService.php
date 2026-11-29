@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Enums\Gender;
 use App\Enums\InterestedIn;
+use App\Models\City;
 use App\Models\Like;
 use App\Models\Profile;
 use App\Models\User;
@@ -170,7 +171,9 @@ class DiscoveryService
         $sql = '';
         $bindings = [];
 
-        if ($prefs->filter_city_id && $on('filter_city')) {
+        // A city chosen before moving to another country is ignored (otherwise discovery would stay empty).
+        if ($prefs->filter_city_id && $on('filter_city')
+            && City::query()->whereKey($prefs->filter_city_id)->value('country_code') === $viewer->profile?->country_code) {
             $sql .= ' AND p.city_id = :f_city';
             $bindings['f_city'] = $prefs->filter_city_id;
         }

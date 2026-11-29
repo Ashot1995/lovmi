@@ -205,6 +205,9 @@ class SubscriptionService
     public function grantComplimentary(User $user, int $days, AdminUser $admin, ?string $note): Subscription
     {
         return DB::transaction(function () use ($user, $days, $admin, $note) {
+            // Same lock as account deletion: a grant can never land on an account deleted meanwhile.
+            $user = User::query()->lock('for no key update')->findOrFail($user->id);
+            abort_unless($user->identity_hash !== null && in_array($user->status, [UserStatus::Active, UserStatus::Hidden], true), 409);
             $subscription = Subscription::query()->create([
                 'user_id' => $user->id, 'identity_hash' => $user->identity_hash, 'source' => 'complimentary', 'status' => 'active',
                 'auto_renew' => false, 'started_at' => now(), 'current_period_end' => now()->addDays($days),

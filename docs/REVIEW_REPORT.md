@@ -286,3 +286,78 @@ Low
 - Low: reconciliation reported false "missing" payments when a run did not reach the newest transactions → reported only after a complete run.
 - Low: Telegram's refund of an unmatched charge left a permanent open item → settled as processed.
 - Low: file downloads ignored the test environment's `/test` path.
+
+---
+
+# Round 3 — full-project audit (2026-11-29)
+
+Scope: the entire project (not a diff), every security-sensitive component, payments, all dating
+flows, admin panel, performance, dead code. Counter starts at 5; +1 per newly confirmed issue; −1 per
+clean pass. Reviewers were independent agents that had not written the code; every finding was
+checked against the code before fixing; every fix has a regression test (`tests/Feature/Bot/AuditPass1Test.php`,
+`AuditPass2Test.php`, `tests/Feature/Admin/AuditPass1AdminTest.php`, `AuditPass2AdminTest.php`, updated
+`MonetizationPaymentsTest`, `PremiumFeaturesTest`).
+
+Baseline before any change: git clean at `870b128`; 418/418 tests, 8,471 assertions; `composer audit`:
+no advisories; Pint: 61 files with style violations; no static analyser installed.
+
+| Pass | Reviewers | Confirmed issues | Fixed | Accepted | Full verification | Counter |
+|---|---|---|---|---|---|---|
+| 1 | 5 (security · payments · flows/privacy · dead code · performance/admin) | 23 | 22 | 1 | 433 tests ✔, Pint ✔, audit ✔, migrations up/down ✔ | 5 + 23 = **28** |
+| 2 | 3 (security+payments · flows+privacy · admin/performance/cleanup) | 13 | 13 | 0 | 440 tests ✔, Pint ✔, audit ✔ | 28 + 13 = **41** |
+
+## Round 3, pass 1 (23)
+
+Security (all low): `monthly`/`emergency` log channels without the redaction tap; exceptions logged with
+SQL bindings and trace arguments (now class + SQL without bindings + file/line/function); failed admin
+logins wrote unbounded rows and stored a typed password-in-email verbatim (now ≤ 30/min, unknown values
+hashed); a Telegram user id in an application log.
+
+Payments: purchased Super Likes unusable after the switch changed (terms §4); pay/refund event lock-order
+deadlock; refund-before-unmatched-payment left two open items; console `open-premium` missing from the
+financial audit trail.
+
+Flows/privacy: a reported profile returned to the reporter after the skip cooldown (and via Undo); delete +
+re-register escaped an automatic hold; people aged 99 rejected (fractional `diffInYears`); hidden/under-review
+members could not report from a card; `/terms` pointed to an unreachable screen; delete text wrong about
+the 1-year under-18 retention; deletion left contact/skip columns.
+
+Performance/admin: payments CSV export buffered entirely in memory by Livewire (now written to private
+storage and fetched through a signed, per-admin, single-use route); photo proxy: one getFile per image view
+and one audit row per image (file path cached 50 min, audit once per admin/profile/10 min, throttle 600/min);
+admin "Delete member" did not take the member's bot lock; every discovery card ran a locking transaction for
+the ad counter (now skipped for Premium/ads off, atomic upsert); unindexed FKs to users and audit `action`
+(migration 000008); N+1 in review queue, payment view and member view. **Accepted (not fixed):** member
+search uses `ILIKE '%…%'` (sequential scan, 221 ms at 50k members; trigram indexes need the `pg_trgm`
+extension, which may not be installable by the production DB role).
+
+## Round 3, pass 2 (13)
+
+Payments: refund-first race could still deadlock (now one advisory lock per charge, taken first by both
+paths); `expireDue` could overwrite a concurrent renewal/extension (conditional update); Cancel/Resume
+could revive a just-refunded subscription (locked re-check, conditional `markRenewal`).
+
+Flows: a reported liker still appeared in "who liked me" and like notifications; hidden members under
+review could browse likes and liker photos; a profile held at publish was told it was live; purchase
+terms §5 misdescribed purchases after deletion (en/ru/hy).
+
+Admin/ops: Delete member threw a 500 when the bot lock was busy; stale photo list after "Remove photo"
+(regression of the N+1 fix); docker-compose had no shared `storage/app` between containers; Redis
+`retry_after` (90 s) shorter than the update job timeout (120 s); complimentary Extend skipped the
+member checks of Grant; Premium statistics counted deleted/purged accounts (complimentary Premium now
+ends at deletion).
+
+## Dead code removed (round 3)
+
+Each verified across DI, dynamic routing, Filament discovery, string relations, translations, tests,
+Docker/docs: `App\Models\MetricCounter`; `Metrics::total()`; `NotificationService::pendingCount()`;
+`TelegramApiException::isMessageNotModified()` (duplicate of `isStaleInteraction`);
+`TelegramContact::ready()`; `Subscription::isCurrent()`; relations `DatingMatch::userLow/userHigh`,
+`Like::liked`, `Block::blocker`, `Referral::referredUser/referrer`, `User::appeals`; unused constructor
+dependency `OrderService::$membership`; `HasFactory` on `Profile` (no factory exists); unreachable chat
+cases in `SendNotification::render`; translation key `registration.contact` (en/ru/hy); the Laravel
+welcome view and the unused Vite/npm scaffolding (`package.json`, `vite.config.js`, `.npmrc`,
+`resources/css/app.css`, `resources/js/app.js`, npm steps in `composer setup`); unused imports (Pint).
+**Kept for compatibility:** `NotificationType::MessageReceived/ContactShared` (stored rows still load),
+`notification_preferences.messages` column (dropping needs a migration; can follow after the 30-day
+notification retention), all historical migrations, `/up` health route (may be used by external monitoring).

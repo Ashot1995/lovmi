@@ -48,7 +48,7 @@ class TelegramContact
             }
             // Permanent refusal (account deleted, chat not found): no stale username or link is handed out.
             $changes = ['telegram_username' => null, 'contact_method' => null, 'contact_checked_at' => now()];
-            DB::table('users')->where('id', $user->id)->update($changes);
+            $this->store($user, $changes);
             $user->forceFill($changes)->syncOriginal();
 
             return null;
@@ -63,10 +63,21 @@ class TelegramContact
         };
 
         $changes = ['telegram_username' => $username, 'contact_method' => $method, 'contact_checked_at' => now()];
-        DB::table('users')->where('id', $user->id)->update($changes);
+        if (! $this->store($user, $changes)) {
+            // The account was deleted (or its Telegram account changed) while Telegram answered: nothing
+            // is written back onto the anonymised row and no contact is handed out.
+            return null;
+        }
         $user->forceFill($changes)->syncOriginal();
 
         return $method;
+    }
+
+    /** Writes only onto the same live account the check started from. */
+    private function store(User $user, array $changes): bool
+    {
+        return DB::table('users')->where('id', $user->id)->where('telegram_id', $user->telegram_id)
+            ->where('status', '!=', 'deleted')->update($changes) === 1;
     }
 
     /**

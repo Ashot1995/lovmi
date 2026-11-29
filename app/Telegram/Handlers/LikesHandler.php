@@ -50,6 +50,18 @@ class LikesHandler
 
             return;
         }
+        // Before any offer (also Premium-only mode, so nobody is sold a list they cannot open), and also
+        // for hidden members: hiding the profile must not open
+        // the list while it is under review.
+        if (! $this->mayBrowse($user)) {
+            $ctx->clearState();
+            if (app(ContactHandler::class)->gate($ctx)) {
+                return;
+            }
+            app(ProfileHandler::class)->show($ctx, $ctx->t('discovery.under_review'));
+
+            return;
+        }
         if ($access === 'count_only') {
             // Free members in Premium-only mode: the real number, no profile data, an honest upgrade offer.
             $count = $this->discovery->receivedLikes($user)->count();
@@ -59,16 +71,6 @@ class LikesHandler
                     $count > 0 ? [[$ctx->t('buttons.premium'), 'pm:main']] : null,
                     [[$ctx->t('buttons.keep_browsing'), 'menu:search']],
                 ]))));
-
-            return;
-        }
-        // Also for hidden members: hiding the profile must not open the list while it is under review.
-        if (! $this->mayBrowse($user)) {
-            $ctx->clearState();
-            if (app(ContactHandler::class)->gate($ctx)) {
-                return;
-            }
-            app(ProfileHandler::class)->show($ctx, $ctx->t('discovery.under_review'));
 
             return;
         }
@@ -203,7 +205,7 @@ class LikesHandler
     }
 
     /** Who may browse received likes: a member whose profile would be shown (hidden members: as if visible). */
-    private function mayBrowse(\App\Models\User $user): bool
+    private function mayBrowse(User $user): bool
     {
         if ($user->status !== UserStatus::Active && $user->status !== UserStatus::Hidden) {
             return false;

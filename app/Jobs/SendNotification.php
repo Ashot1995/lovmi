@@ -5,6 +5,7 @@ namespace App\Jobs;
 use App\Enums\NotificationType;
 use App\Models\Notification;
 use App\Models\User;
+use App\Monetization\Features;
 use App\Services\BlockService;
 use App\Services\DiscoveryService;
 use App\Services\MatchService;
@@ -222,7 +223,8 @@ class SendNotification implements ShouldQueue
         switch ($notification->type) {
             case NotificationType::LikeReceived:
                 $count = $discovery->receivedLikes($user)->count();
-                if ($count === 0 || ! $user->isActive()) {
+                // With "who liked me" switched off there is nothing to open: no announcement.
+                if ($count === 0 || ! $user->isActive() || app(Features::class)->mode('who_liked_me') === 'disabled') {
                     return null;
                 }
 
@@ -276,7 +278,10 @@ class SendNotification implements ShouldQueue
                 // Only while that Super Like is still waiting in the list (not reported, blocked or answered).
                 $pending = isset($payload['from']) && $discovery->receivedLikes($user)->where('liker_id', (int) $payload['from'])->exists();
 
-                return $user->isActive() && $pending ? [$t('notify.super_like'), Keyboard::inline([[[$t('buttons.see_likes'), 'menu:likes']]])] : null;
+                $listOff = app(Features::class)->mode('who_liked_me') === 'disabled';
+
+                return $user->isActive() && $pending ? [$t('notify.super_like'), Keyboard::inline([[$listOff
+                    ? [$t('buttons.keep_browsing'), 'menu:search'] : [$t('buttons.see_likes'), 'menu:likes']]])] : null;
 
             case NotificationType::Premium:
                 $kind = (string) ($payload['kind'] ?? '');

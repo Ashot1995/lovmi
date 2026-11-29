@@ -13,6 +13,7 @@ use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification;
 use Filament\Support\Icons\Heroicon;
+use Symfony\Component\HttpKernel\Exception\HttpException;
 
 /** Complimentary Premium management (subscriptions.manage, re-checked in every handler). SubscriptionService writes the financial trail. */
 class SubscriptionActions
@@ -40,8 +41,13 @@ class SubscriptionActions
     {
         // Only complimentary Premium: free days on a Stars subscription would be absorbed by the next
         // paid renewal (Telegram still charges on its own schedule), so the member would pay for them.
+        // Same member rule as a grant (an active or hidden account with this identity), so the button is
+        // never offered where the server would refuse it.
         $allowed = fn (Subscription $record): bool => Access::can('subscriptions.manage') && $record->source === 'complimentary'
-            && in_array($record->status, ['active', 'cancelled', 'expired'], true);
+            && in_array($record->status, ['active', 'cancelled', 'expired'], true)
+            && ($member = $record->user) !== null
+            && $member->identity_hash === $record->identity_hash
+            && in_array($member->status, [UserStatus::Active, UserStatus::Hidden], true);
 
         return Action::make('extend')
             ->label('Extend')
@@ -58,7 +64,13 @@ class SubscriptionActions
                 $record = Subscription::query()->findOrFail($record->id);
                 abort_unless($record->source === 'complimentary' && in_array($record->status, ['active', 'cancelled', 'expired'], true), 409);
                 $days = static::validDays($data['days'] ?? null);
-                app(SubscriptionService::class)->extend($record, $days, $admin);
+                try {
+                    app(SubscriptionService::class)->extend($record, $days, $admin);
+                } catch (HttpException) {
+                    Notification::make()->title('This Premium cannot be extended any more (the member is no longer active).')->warning()->send();
+
+                    return;
+                }
                 $record->refresh();
                 MonetizationAudit::general('subscription.extend', $record, ['days' => $days, 'until' => $record->current_period_end->toIso8601String()], $admin->id);
                 Notification::make()->title('Premium extended until '.$record->current_period_end->format('Y-m-d H:i').' UTC.')->success()->send();

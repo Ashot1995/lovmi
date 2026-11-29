@@ -69,15 +69,15 @@ class MonetizationStats
         // Only accounts that still exist: purged rows share an all-zero identity hash.
         $subscriptions = DB::table('subscriptions')->where('identity_hash', '<>', str_repeat('0', 64))
             ->whereIn('identity_hash', DB::table('users')->where('status', '<>', 'deleted')->select('identity_hash'))->selectRaw(
-            "COUNT(DISTINCT identity_hash) FILTER (WHERE status IN ('active','cancelled') AND current_period_end > ?) AS active_members,
+                "COUNT(DISTINCT identity_hash) FILTER (WHERE status IN ('active','cancelled') AND current_period_end > ?) AS active_members,
              COUNT(*) FILTER (WHERE status IN ('active','cancelled') AND current_period_end > ?) AS active,
              COUNT(*) FILTER (WHERE source = 'stars' AND status IN ('active','cancelled') AND current_period_end > ?) AS active_paid,
              COUNT(*) FILTER (WHERE source = 'complimentary' AND status IN ('active','cancelled') AND current_period_end > ?) AS complimentary,
              COUNT(*) FILTER (WHERE status = 'cancelled') AS cancelled,
              COUNT(*) FILTER (WHERE status = 'cancelled' AND current_period_end > ?) AS cancelled_in_period,
              COUNT(*) FILTER (WHERE status = 'expired') AS expired",
-            [$now, $now, $now, $now, $now],
-        )->first();
+                [$now, $now, $now, $now, $now],
+            )->first();
 
         $registered = (int) DB::table('users')->where('status', '<>', 'deleted')->whereNotNull('registered_at')->count();
 

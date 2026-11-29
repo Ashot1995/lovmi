@@ -2,10 +2,16 @@
 
 namespace Tests\Feature\Bot;
 
+use App\Enums\ModerationStatus;
+use App\Enums\ReportCategory;
+use App\Models\Like;
 use App\Models\Subscription;
 use App\Models\User;
 use App\Monetization\Membership;
 use App\Monetization\SubscriptionService;
+use App\Services\DiscoveryService;
+use App\Services\LikeService;
+use App\Services\ReportService;
 
 /** Regression tests for the full-project audit, pass 2. */
 class AuditPass2Test extends MonetizationTestCase
@@ -42,19 +48,19 @@ class AuditPass2Test extends MonetizationTestCase
     {
         $member = User::factory()->member(['gender' => 'man'], ['interested_in' => 'women'])->create();
         $liker = User::factory()->member([], ['interested_in' => 'men'])->create();
-        app(\App\Services\ReportService::class)->create($member, $liker, \App\Enums\ReportCategory::Harassment, null, 'discovery');
-        app(\App\Services\LikeService::class)->like($liker, $member);
+        app(ReportService::class)->create($member, $liker, ReportCategory::Harassment, null, 'discovery');
+        app(LikeService::class)->like($liker, $member);
 
-        $this->assertSame(0, app(\App\Services\DiscoveryService::class)->receivedLikes($member)->count());
+        $this->assertSame(0, app(DiscoveryService::class)->receivedLikes($member)->count());
         $this->assertNotSent('liked you', $member);
     }
 
     public function test_hidden_member_under_review_cannot_browse_likes(): void
     {
         $member = User::factory()->member(['gender' => 'man'], ['interested_in' => 'women'])->create(['status' => 'hidden']);
-        $member->profile->update(['moderation_status' => \App\Enums\ModerationStatus::Rejected]);
+        $member->profile->update(['moderation_status' => ModerationStatus::Rejected]);
         $liker = User::factory()->member([], ['interested_in' => 'men'])->create();
-        \App\Models\Like::query()->create(['liker_id' => $liker->id, 'liked_id' => $member->id, 'usage_date' => now()->toDateString(), 'created_at' => now()]);
+        Like::query()->create(['liker_id' => $liker->id, 'liked_id' => $member->id, 'usage_date' => now()->toDateString(), 'created_at' => now()]);
 
         $this->sendText($member, '/likes');
         $this->tap($member, 'l:photos:'.$liker->public_id);

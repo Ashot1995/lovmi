@@ -25,8 +25,8 @@ use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
 use Filament\Notifications\Notification;
 use Filament\Support\Icons\Heroicon;
-use Illuminate\Database\Eloquent\Model;
 use Illuminate\Contracts\Cache\LockTimeoutException;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Cache;
 
 /**
@@ -139,13 +139,14 @@ class ModerationActions
                 TextInput::make('confirm')->label('Type DELETE to confirm')->required()->in(['DELETE'])
                     ->validationMessages(['in' => 'Type DELETE in capital letters.']),
             ])
-            ->action(function (Model $record, array $data): void {
+            ->action(function (Model $record, array $data, Action $action): void {
                 $admin = Access::require('members.delete');
                 abort_unless(($data['confirm'] ?? null) === 'DELETE', 422);
                 $reason = mb_substr(trim((string) ($data['reason'] ?? '')), 0, 500);
                 abort_if($reason === '', 422);
                 $member = User::query()->findOrFail($record->getKey());
                 if ($member->status === UserStatus::Deleted) {
+                    $action->failure();
                     static::refused('This account is already deleted.');
 
                     return;
@@ -161,11 +162,13 @@ class ModerationActions
                         ? Cache::lock('lovmi:tg:'.$telegramId, 90)->block(15, $delete)
                         : $delete();
                 } catch (LockTimeoutException) {
+                    $action->failure();
                     static::refused('The member is using the bot right now. Nothing was deleted; try again in a minute.');
 
                     return;
                 }
                 if (! $deleted) {
+                    $action->failure();
                     static::refused('This account could not be deleted in its current state.');
 
                     return;

@@ -8,6 +8,7 @@ use App\Models\DatingMatch;
 use App\Models\Payment;
 use App\Models\Subscription;
 use App\Models\User;
+use App\Monetization\FinancialAudit;
 use App\Monetization\SubscriptionService;
 use App\Telegram\TelegramClient;
 use Illuminate\Support\Facades\DB;
@@ -61,6 +62,15 @@ class AccountDeletionService
             $user->preferences()->delete();
             $user->profile()->delete(); // cascades to profile_photos
 
+            // Complimentary Premium is personal to the account and ends with it, in the same transaction
+            // (paid time is kept per purchase terms §5 and comes back if the person registers again).
+            Subscription::query()->where('identity_hash', $user->identity_hash)->where('source', 'complimentary')
+                ->whereIn('status', ['active', 'cancelled'])->lockForUpdate()->get()
+                ->each(function (Subscription $subscription): void {
+                    $subscription->update(['status' => 'revoked', 'current_period_end' => now(), 'ended_at' => now()]);
+                    app(FinancialAudit::class)->log('subscription.revoke', $subscription, ['reason' => 'account_deleted']);
+                });
+
             AccountDeletionRequest::query()->create([
                 'user_id' => $user->id,
                 'identity_hash' => $user->identity_hash,
@@ -93,10 +103,6 @@ class AccountDeletionService
 
         if ($deleted) {
             $this->metrics->increment('accounts_deleted');
-            // Complimentary Premium is personal to the account and ends with it (paid time is kept per
-            // purchase terms §5 and comes back if the person registers again).
-            Subscription::query()->where('user_id', $user->id)->where('source', 'complimentary')
-                ->whereIn('status', ['active', 'cancelled'])->update(['status' => 'revoked', 'current_period_end' => now(), 'ended_at' => now(), 'updated_at' => now()]);
             $this->stopRenewals($user);
         }
 
