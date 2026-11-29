@@ -4,7 +4,17 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Support\Carbon;
 
+/**
+ * @property int $id
+ * @property int $liker_id
+ * @property int $liked_id
+ * @property Carbon $usage_date
+ * @property Carbon|null $dismissed_at
+ * @property Carbon $created_at
+ * @property bool $is_super
+ */
 class Like extends Model
 {
     public $timestamps = false;

@@ -4,7 +4,15 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Support\Carbon;
 
+/**
+ * @property int $id
+ * @property int $user_id
+ * @property string $document
+ * @property string $version
+ * @property Carbon $accepted_at
+ */
 class LegalConsent extends Model
 {
     public $timestamps = false;

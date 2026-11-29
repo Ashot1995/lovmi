@@ -7,7 +7,36 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
+use Illuminate\Support\Carbon;
 
+/**
+ * @property int $id
+ * @property string $public_id
+ * @property int|null $telegram_id
+ * @property string|null $identity_hash
+ * @property string|null $telegram_username
+ * @property string|null $telegram_language_code
+ * @property string|null $locale
+ * @property UserStatus $status
+ * @property Carbon|null $suspended_until
+ * @property string|null $restore_status
+ * @property Carbon|null $underage_locked_at
+ * @property string $referral_code
+ * @property int $referral_link_uses
+ * @property int $warnings_count
+ * @property Carbon|null $bot_blocked_at
+ * @property Carbon|null $last_active_at
+ * @property Carbon|null $registered_at
+ * @property Carbon|null $last_reminded_at
+ * @property Carbon|null $deleted_at
+ * @property Carbon|null $created_at
+ * @property Carbon|null $updated_at
+ * @property int|null $last_skipped_user_id
+ * @property Carbon|null $last_skipped_at
+ * @property Carbon|null $contact_consent_at
+ * @property string|null $contact_method
+ * @property Carbon|null $contact_checked_at
+ */
 class User extends Model
 {
     use HasFactory;

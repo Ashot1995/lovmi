@@ -7,7 +7,25 @@ use App\Enums\ReportStatus;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Support\Carbon;
 
+/**
+ * @property int $id
+ * @property string $public_id
+ * @property int|null $reporter_id
+ * @property int|null $reported_user_id
+ * @property ReportCategory $category
+ * @property string|null $description
+ * @property string $context
+ * @property int $priority
+ * @property ReportStatus $status
+ * @property int|null $assigned_admin_id
+ * @property int|null $resolved_by_id
+ * @property string|null $resolution_note
+ * @property Carbon|null $resolved_at
+ * @property Carbon|null $created_at
+ * @property Carbon|null $updated_at
+ */
 class Report extends Model
 {
     use HasFactory;

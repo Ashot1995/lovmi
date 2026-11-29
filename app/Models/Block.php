@@ -4,7 +4,14 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Support\Carbon;
 
+/**
+ * @property int $id
+ * @property int $blocker_id
+ * @property int $blocked_id
+ * @property Carbon $created_at
+ */
 class Block extends Model
 {
     public $timestamps = false;

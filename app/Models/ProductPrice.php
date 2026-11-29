@@ -4,7 +4,15 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Support\Carbon;
 
+/**
+ * @property int $id
+ * @property int $product_id
+ * @property int $stars
+ * @property int|null $created_by_id
+ * @property Carbon $created_at
+ */
 class ProductPrice extends Model
 {
     public $timestamps = false;

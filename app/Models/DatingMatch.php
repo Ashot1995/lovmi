@@ -3,7 +3,20 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Carbon;
 
+/**
+ * @property int $id
+ * @property string $public_id
+ * @property int $user_low_id
+ * @property int $user_high_id
+ * @property string $status
+ * @property int|null $ended_by_id
+ * @property string|null $ended_reason
+ * @property Carbon|null $ended_at
+ * @property Carbon|null $created_at
+ * @property Carbon|null $updated_at
+ */
 class DatingMatch extends Model
 {
     protected $table = 'matches';
