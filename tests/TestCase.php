@@ -3,6 +3,7 @@
 namespace Tests;
 
 use App\Models\User;
+use App\Monetization\Features;
 use App\Telegram\UpdateProcessor;
 use Illuminate\Foundation\Testing\TestCase as BaseTestCase;
 use Illuminate\Http\Client\Factory;
@@ -23,7 +24,7 @@ abstract class TestCase extends BaseTestCase
      */
     protected function openPremiumSections(): void
     {
-        $features = app(\App\Monetization\Features::class);
+        $features = app(Features::class);
         $features->set('my_matches', 'everyone', null);
         $features->set('who_liked_me', 'everyone', null);
     }
