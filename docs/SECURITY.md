@@ -42,7 +42,9 @@ REVIEW_REPORT.md.
 - Viewing members, reports, appeals and photos, failed sign-ins and sign-outs are audit-logged.
 - Resetting another administrator's 2FA, changing their password or deactivating them deletes their
   sessions. Your own password can only be changed on the profile page, which asks for the current one.
-- Two-factor is optional. An administrator who enabled it is always challenged for the code at sign-in.
+- Two-factor is optional: administrators sign in with email and password. Authenticators enrolled while it
+  was mandatory were removed by migration `2026_11_29_000010` (one `admin.reset_2fa` audit row each); an
+  administrator who enables it again under Profile opts in and is then challenged for the code at sign-in.
   **Risk accepted by the owner:** without it, a leaked or guessed password alone opens the panel (member
   personal data, moderation, refunds). Mitigations kept: strong-password rule, login throttling, short
   encrypted sessions, inactive admins blocked, audit log. Recommended: enable 2FA at least for super

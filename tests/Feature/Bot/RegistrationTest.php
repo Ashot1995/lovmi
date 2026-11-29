@@ -13,7 +13,6 @@ use App\Services\ProfileService;
 use App\Telegram\Handlers\RegistrationFlow;
 use App\Telegram\Router;
 use App\Telegram\UpdateProcessor;
-use Carbon\CarbonImmutable;
 use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
@@ -47,7 +46,7 @@ class RegistrationTest extends TestCase
     {
         $this->untilName();
         $this->sendText(self::TG, 'Anna');
-        $this->sendText(self::TG, '14.03.1998');
+        $this->sendText(self::TG, '28');
         $this->tap(self::TG, 'reg:g:woman');
         $this->tap(self::TG, 'reg:i:men');
         $this->sendText(self::TG, '🏙 Choose a city');
@@ -99,7 +98,9 @@ class RegistrationTest extends TestCase
         $profile = $user->profile;
         $this->assertTrue($profile->is_complete);
         $this->assertSame('Anna', $profile->display_name);
-        $this->assertSame('1998-03-14', $profile->birth_date->toDateString());
+        $this->assertSame(28, $profile->age());
+        $this->assertNull($profile->birth_date); // never an invented birth date
+        $this->assertSame(28, $profile->age_years);
         $this->assertSame('AM', $profile->country_code);
         $this->assertSame(1, $profile->photos()->count());
         $this->assertSame('big-photo-one', $profile->photos()->first()->telegram_file_id);
@@ -152,15 +153,15 @@ class RegistrationTest extends TestCase
         $this->assertSame(UserStatus::Registering, $this->user()->status);
     }
 
-    public function test_underage_birth_date_is_rejected_after_confirmation(): void
+    public function test_underage_age_is_rejected_after_confirmation(): void
     {
         $this->untilName();
         $this->sendText(self::TG, 'Anna');
-        $this->sendText(self::TG, now()->subYears(16)->format('d.m.Y'));
+        $this->sendText(self::TG, '16');
 
         $this->assertSent('Is that correct?');
         $this->assertNull($this->user()->underage_locked_at);
-        $this->assertNull($this->user()->profile->birth_date);
+        $this->assertNull($this->user()->profile->age());
 
         $this->tap(self::TG, 'reg:agek:yes');
         $this->assertNotNull($this->user()->underage_locked_at);
@@ -171,35 +172,43 @@ class RegistrationTest extends TestCase
     {
         $this->untilName();
         $this->sendText(self::TG, 'Anna');
-        $this->sendText(self::TG, now()->subYears(10)->format('d.m.Y'));
+        $this->sendText(self::TG, '10');
         $this->tap(self::TG, 'reg:agek:no');
-        $this->sendText(self::TG, '01.01.1995');
+        $this->sendText(self::TG, '31');
 
         $this->assertNull($this->user()->underage_locked_at);
-        $this->assertSame('1995-01-01', $this->user()->profile->birth_date->toDateString());
+        $this->assertSame(31, $this->user()->profile->age());
         $this->assertSame('gender', $this->user()->conversationState->step);
     }
 
-    public function test_day_before_18th_birthday_is_underage_and_birthday_is_adult(): void
+    public function test_age_boundaries(): void
     {
         $service = app(ProfileService::class);
-        $today = CarbonImmutable::today('UTC');
 
-        $this->assertSame('underage', $service->classifyBirthDate($today->subYears(18)->addDay()));
-        $this->assertSame('ok', $service->classifyBirthDate($today->subYears(18)));
+        $this->assertSame(ProfileService::AGE_UNDERAGE, $service->classifyAge(17));
+        $this->assertSame(ProfileService::AGE_OK, $service->classifyAge(18));
+        $this->assertSame(ProfileService::AGE_OK, $service->classifyAge(100));
+        $this->assertSame(ProfileService::AGE_INVALID, $service->classifyAge(101));
+        $this->assertSame(ProfileService::AGE_INVALID, $service->classifyAge(0));
+        $this->assertSame(ProfileService::AGE_INVALID, $service->classifyAge(null));
+        $this->assertSame(25, $service->parseAge(' 25 '));
+        foreach (['25.5', '25 years', 'twenty', '-25', '1e2', '', '25,0', '٢٥'] as $input) {
+            $this->assertNull($service->parseAge($input), $input);
+        }
     }
 
-    public function test_invalid_dates_are_rejected(): void
+    public function test_invalid_ages_are_rejected(): void
     {
         $this->untilName();
         $this->sendText(self::TG, 'Anna');
 
-        foreach (['31.02.1998', 'yesterday', '1998-03-14x', '14.13.1998', '01.01.1850', now()->addYear()->format('d.m.Y')] as $input) {
+        foreach (['14.03.1998', 'yesterday', '25 years', '101', '0', '18.5', '999'] as $input) {
             $this->sendText(self::TG, $input);
-            $this->assertSame('birth_date', $this->user()->conversationState->step, $input);
+            $this->assertSame('age', $this->user()->conversationState->step, $input);
         }
-        $this->assertNull($this->user()->profile->birth_date);
-        $this->assertSent('does not look like a valid date');
+        $this->assertNull($this->user()->profile->age());
+        $this->assertNull($this->user()->underage_locked_at);
+        $this->assertSent('whole number between 18 and 100');
     }
 
     public function test_invalid_names_are_rejected(): void
@@ -218,7 +227,7 @@ class RegistrationTest extends TestCase
     {
         $this->untilName();
         $this->sendText(self::TG, 'Anna');
-        $this->sendText(self::TG, '14.03.1998');
+        $this->sendText(self::TG, '28');
         $this->tap(self::TG, 'reg:g:woman');
         $this->tap(self::TG, 'reg:i:men');
         $this->sendText(self::TG, '🏙 Choose a city');
@@ -290,8 +299,8 @@ class RegistrationTest extends TestCase
         $this->assertSent('unfinished registration');
 
         $this->tap(self::TG, 'reg:resume');
-        $this->assertSent('When were you born');
-        $this->sendText(self::TG, '14.03.1998');
+        $this->assertSent('How old are you');
+        $this->sendText(self::TG, '28');
         $this->assertSame('gender', $this->user()->conversationState->step);
         $this->assertSame('Anna', $this->user()->profile->display_name);
     }
@@ -365,14 +374,49 @@ class RegistrationTest extends TestCase
         $this->assertSame(0, Like::query()->count());
     }
 
-    public function test_birth_date_cannot_be_changed_after_publishing(): void
+    public function test_age_can_be_edited_after_publishing(): void
     {
         $this->completeUntilPreview();
         $this->tap(self::TG, 'reg:publish');
-        $profile = $this->user()->profile;
 
-        $this->assertFalse(app(ProfileService::class)->setBirthDate($profile, CarbonImmutable::parse('1990-01-01')));
-        $this->assertSame('1998-03-14', $profile->fresh()->birth_date->toDateString());
+        $this->tap(self::TG, 'p:e:age');
+        $this->sendText(self::TG, '150');
+        $this->assertSame(28, $this->user()->profile->age());
+        $this->sendText(self::TG, '33');
+        $this->assertSame(33, $this->user()->profile->fresh()->age());
+        $this->assertNull($this->user()->conversationState);
+    }
+
+    public function test_editing_age_of_an_older_profile_replaces_the_birth_date_without_inventing_one(): void
+    {
+        $member = User::factory()->member(['birth_date' => now()->subYears(40)->toDateString(), 'age_years' => null, 'age_set_on' => null])->create();
+        $this->assertSame(40, $member->profile->age());
+
+        $this->tap($member, 'p:e:age');
+        $this->sendText($member, '41');
+
+        $profile = $member->profile->fresh();
+        $this->assertSame(41, $profile->age());
+        $this->assertNull($profile->birth_date);
+    }
+
+    public function test_a_member_declaring_under_18_when_editing_is_locked_after_confirmation(): void
+    {
+        $member = User::factory()->member()->create();
+        $this->tap($member, 'p:e:age');
+        $this->sendText($member, '15');
+        $this->assertSent('Is that correct?', $member);
+        $this->assertSame(25, $member->profile->fresh()->age());
+
+        $this->tap($member, 'reg:agek:yes');
+        $this->assertNotNull($member->fresh()->underage_locked_at);
+    }
+
+    public function test_database_rejects_an_out_of_range_age(): void
+    {
+        $user = User::factory()->create();
+        $this->expectException(QueryException::class);
+        Profile::query()->create(['user_id' => $user->id, 'age_years' => 17, 'age_set_on' => now()->toDateString()]);
     }
 
     public function test_database_rejects_underage_birth_date(): void

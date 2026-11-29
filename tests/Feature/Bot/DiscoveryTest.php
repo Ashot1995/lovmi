@@ -82,7 +82,7 @@ class DiscoveryTest extends TestCase
         $this->sendText($this->viewer, '/search');
 
         $payload = json_encode($this->telegramCalls('sendPhoto')[0][1]);
-        foreach ([(string) $anna->telegram_id, $anna->telegram_username, $anna->profile->birth_date->toDateString(), $anna->profile->birth_date->format('d.m.Y'), '40.21', '44.53', $anna->identity_hash, '"'.$anna->id.'"'] as $secret) {
+        foreach ([(string) $anna->telegram_id, $anna->telegram_username, '40.21', '44.53', $anna->identity_hash, '"'.$anna->id.'"'] as $secret) {
             $this->assertStringNotContainsString($secret, $payload);
         }
         // No verification badge without a real verification.

@@ -96,7 +96,7 @@ class LocalizationTest extends TestCase
             ...array_map(fn ($c) => 'interest.'.$c->value, InterestedIn::cases()),
             ...array_map(fn ($c) => 'commands.'.$c, Router::COMMANDS),
             ...array_map(fn ($c) => 'countries.'.$c, config('lovmi.countries')),
-            ...array_map(fn ($c) => 'fields.'.$c, ['name', 'birth_date', 'gender', 'interest', 'location', 'photos', 'bio']),
+            ...array_map(fn ($c) => 'fields.'.$c, ['name', 'age', 'gender', 'interest', 'location', 'photos', 'bio']),
             ...array_map(fn ($c) => 'moderation.'.$c, ['warning', 'suspended', 'banned', 'restored', 'profile_rejected', 'profile_approved', 'photo_removed', 'appeal_accepted', 'appeal_rejected']),
             ...array_map(fn ($c) => 'validation.'.$c, ['name_length', 'name_chars', 'bio_length', 'bio_links', 'bio_spam', 'photo_invalid', 'photo_too_small', 'photo_too_large', 'photo_duplicate', 'photo_limit']),
             ...array_map(fn ($c) => 'settings.notify_'.$c, ['matches', 'likes', 'reminders']),

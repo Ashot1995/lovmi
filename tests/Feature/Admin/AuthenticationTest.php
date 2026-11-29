@@ -95,6 +95,37 @@ class AuthenticationTest extends AdminTestCase
         $this->get('/admin/profile')->assertOk()->assertSee('Authenticator app');
     }
 
+    public function test_existing_enrolments_are_cleared_so_every_admin_signs_in_without_a_code(): void
+    {
+        $enrolled = $this->admin('super_admin');
+        $enrolled->saveAppAuthenticationRecoveryCodes(['hashed-code']);
+        $plain = $this->admin('moderator', twoFactor: false);
+        $passwordHash = $enrolled->getAuthPassword();
+
+        (require database_path('migrations/2026_11_29_000010_clear_existing_admin_two_factor.php'))->up();
+
+        $enrolled = $enrolled->fresh();
+        $this->assertNull($enrolled->getAppAuthenticationSecret());
+        $this->assertNull($enrolled->getAppAuthenticationRecoveryCodes());
+        // Account, password, role and permissions are preserved.
+        $this->assertSame($passwordHash, $enrolled->getAuthPassword());
+        $this->assertTrue($enrolled->is_active);
+        $this->assertTrue($enrolled->hasRole('super_admin'));
+        $this->assertTrue($enrolled->hasPermission('users.view'));
+        $this->assertAudited('admin.reset_2fa', null, $enrolled->id);
+        $this->assertSame(0, AuditLog::query()->where('action', 'admin.reset_2fa')->where('subject_id', $plain->id)->count());
+
+        // Email and password alone sign in: no verification code is requested.
+        Livewire::test(Login::class)
+            ->fillForm(['email' => $enrolled->email, 'password' => self::PASSWORD])
+            ->call('authenticate')
+            ->assertHasNoFormErrors()
+            ->assertDontSee('Authenticator app');
+        $this->assertAuthenticatedAs($enrolled, 'admin');
+        $this->get('/admin')->assertOk();
+    }
+
+    /** Two-factor remains an opt-in feature: an administrator who enables it again is challenged. */
     public function test_admin_with_two_factor_must_pass_the_challenge(): void
     {
         $admin = $this->admin('moderator');

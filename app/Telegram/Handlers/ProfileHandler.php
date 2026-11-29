@@ -50,8 +50,9 @@ class ProfileHandler
         // Sent separately: a 500-character bio plus a moderation note would exceed the 1024-character caption.
         $ctx->send($status, $appealable ? Keyboard::inline([[[$ctx->t('buttons.appeal'), 'ap:start']]]) : null);
         $ctx->sendPhoto($this->card->mainPhoto($profile), $this->card->caption($profile, $ctx->locale()), Keyboard::inline([
-            [[$ctx->t('buttons.edit_name'), 'p:e:name'], [$ctx->t('buttons.edit_bio'), 'p:e:bio']],
-            [[$ctx->t('buttons.edit_photos'), 'p:photos'], [$ctx->t('buttons.edit_location'), 'p:e:location']],
+            [[$ctx->t('buttons.edit_name'), 'p:e:name'], [$ctx->t('buttons.edit_age'), 'p:e:age']],
+            [[$ctx->t('buttons.edit_bio'), 'p:e:bio'], [$ctx->t('buttons.edit_photos'), 'p:photos']],
+            [[$ctx->t('buttons.edit_location'), 'p:e:location']],
             [$user->status === UserStatus::Hidden ? [$ctx->t('buttons.show_profile'), 'acc:show'] : [$ctx->t('buttons.hide_profile'), 'acc:hide']],
             [[$ctx->t('buttons.more_about_me'), 'p:det'], [$ctx->t('buttons.preferences'), 's:main']],
         ]));
@@ -61,7 +62,7 @@ class ProfileHandler
     {
         $action = $args[0] ?? 'view';
 
-        if ($action === 'e' && in_array($args[1] ?? '', ['name', 'bio', 'location'], true)) {
+        if ($action === 'e' && in_array($args[1] ?? '', ['name', 'age', 'bio', 'location'], true)) {
             $ctx->setState('edit', $args[1]);
             app(RegistrationFlow::class)->prompt($ctx);
 

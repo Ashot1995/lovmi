@@ -13,17 +13,16 @@ use App\Models\ProfilePhoto;
 use App\Models\User;
 use App\Models\UserPreference;
 use App\Support\ProfileAttributes;
-use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 use Throwable;
 
 class ProfileService
 {
-    public const BIRTH_OK = 'ok';
+    public const AGE_OK = 'ok';
 
-    public const BIRTH_INVALID = 'invalid';
+    public const AGE_INVALID = 'invalid';
 
-    public const BIRTH_UNDERAGE = 'underage';
+    public const AGE_UNDERAGE = 'underage';
 
     public function __construct(
         private readonly GeoService $geo,
@@ -53,41 +52,32 @@ class ProfileService
         $user->unsetRelations();
     }
 
-    /** Parses DD.MM.YYYY (also / or - separators). Returns null when it is not a real calendar date. */
-    public function parseBirthDate(string $input): ?CarbonImmutable
+    /** Parses a whole-number age such as "25" (surrounding spaces allowed). Anything else is null. */
+    public function parseAge(string $input): ?int
     {
-        if (! preg_match('~^\s*(\d{1,2})[./\-\s](\d{1,2})[./\-\s](\d{4})\s*$~', $input, $m)) {
-            return null;
-        }
-        [$day, $month, $year] = [(int) $m[1], (int) $m[2], (int) $m[3]];
-        if (! checkdate($month, $day, $year)) {
-            return null;
-        }
-
-        return CarbonImmutable::create($year, $month, $day, 0, 0, 0, 'UTC');
+        return preg_match('/^\s*([0-9]{1,3})\s*$/u', $input, $m) ? (int) $m[1] : null;
     }
 
-    public function classifyBirthDate(?CarbonImmutable $date): string
+    /** ok for 18–100, underage below 18, invalid for anything else (missing, 0, above 100). */
+    public function classifyAge(?int $age): string
     {
-        if ($date === null || $date->isFuture()) {
-            return self::BIRTH_INVALID;
-        }
-        // Whole years (Carbon 3 returns a fraction): 99 years and some days is still 99.
-        $age = (int) floor($date->diffInYears(CarbonImmutable::today('UTC')));
-        if ($age > (int) config('lovmi.max_age')) {
-            return self::BIRTH_INVALID;
+        if ($age === null || $age < 1 || $age > (int) config('lovmi.max_age')) {
+            return self::AGE_INVALID;
         }
 
-        return $age < (int) config('lovmi.min_age') ? self::BIRTH_UNDERAGE : self::BIRTH_OK;
+        return $age < (int) config('lovmi.min_age') ? self::AGE_UNDERAGE : self::AGE_OK;
     }
 
-    /** Members cannot change a birth date once the profile is published. */
-    public function setBirthDate(Profile $profile, CarbonImmutable $date): bool
+    /**
+     * Stores the entered age (registration and profile editing). A real birth date stored for an older
+     * profile is cleared: from now on the age the member gave is used. Never stores an invented birth date.
+     */
+    public function setAge(Profile $profile, int $age): bool
     {
-        if ($profile->is_complete || $this->classifyBirthDate($date) !== self::BIRTH_OK) {
+        if ($this->classifyAge($age) !== self::AGE_OK) {
             return false;
         }
-        $profile->update(['birth_date' => $date->toDateString()]);
+        $this->editLocked($profile, fn (Profile $locked) => ['age_years' => $age, 'age_set_on' => now('UTC')->toDateString(), 'birth_date' => null]);
 
         return true;
     }
@@ -329,8 +319,15 @@ class ProfileService
         $prefs = $user->preferences()->first();
         $missing = [];
 
-        foreach (['display_name' => 'name', 'birth_date' => 'birth_date', 'gender' => 'gender', 'country_code' => 'location'] as $column => $key) {
-            if (blank($profile?->{$column})) {
+        // In registration order. The age comes from the entered age or, for older profiles, the birth date.
+        $checks = [
+            'name' => blank($profile?->display_name),
+            'age' => $profile?->age() === null,
+            'gender' => blank($profile?->gender),
+            'location' => blank($profile?->country_code),
+        ];
+        foreach ($checks as $key => $isMissing) {
+            if ($isMissing) {
                 $missing[] = $key;
             }
         }
@@ -354,7 +351,7 @@ class ProfileService
         if ($user->underage_locked_at !== null || $user->status !== UserStatus::Registering || $this->missingRequirements($user) !== []) {
             return false;
         }
-        if ($this->classifyBirthDate(CarbonImmutable::parse($user->profile()->value('birth_date'))) !== self::BIRTH_OK) {
+        if ($this->classifyAge($user->profile()->first()?->age()) !== self::AGE_OK) {
             return false;
         }
         if ($user->legalConsents()->whereIn('document', ['terms', 'privacy', 'age_18'])->distinct()->count('document') < 3) {

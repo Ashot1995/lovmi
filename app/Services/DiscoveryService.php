@@ -63,6 +63,8 @@ class DiscoveryService
         [$filterSql, $filterBindings] = $this->advancedFilters($viewer, $prefs);
         [$prioritySql, $priorityBindings] = $this->priorityTerms();
 
+        // Age from the birth date (older profiles) or the entered age (see Profile::ageSql).
+        $age = Profile::ageSql('p', $today->toDateString());
         $sql = "
             SELECT p.id, g.dist AS distance_km
             FROM profiles p
@@ -77,9 +79,8 @@ class DiscoveryService
               AND p.moderation_status IN ({$in($statuses)})
               AND p.country_code = :country
               AND p.gender IN ({$in($genders)})
-              AND p.birth_date <= :youngest_birth
-              AND p.birth_date > :oldest_birth
-              AND p.birth_date <= :adult_birth
+              AND {$age} BETWEEN :min_age AND :max_age
+              AND {$age} >= :adult_age
               AND cp.interested_in IN ({$in($accepting)})
               AND :my_age BETWEEN cp.min_age AND cp.max_age
               AND NOT EXISTS (SELECT 1 FROM likes l WHERE l.liker_id = :me2 AND l.liked_id = u.id)
@@ -107,9 +108,9 @@ class DiscoveryService
             'me' => $viewer->id, 'me2' => $viewer->id, 'me3' => $viewer->id, 'me4' => $viewer->id,
             'me5' => $viewer->id, 'me6' => $viewer->id, 'me7' => $viewer->id, 'me8' => $viewer->id, 'me9' => $viewer->id,
             'country' => $profile->country_code,
-            'youngest_birth' => $today->subYears($prefs->min_age)->toDateString(),
-            'oldest_birth' => $today->subYears($prefs->max_age + 1)->toDateString(),
-            'adult_birth' => $today->subYears((int) config('lovmi.min_age'))->toDateString(),
+            'min_age' => $prefs->min_age,
+            'max_age' => $prefs->max_age,
+            'adult_age' => (int) config('lovmi.min_age'),
             'my_age' => $profile->age(),
             'skip_since' => now()->subDays($this->settings->int('discovery.skip_cooldown_days'))->toDateTimeString(),
             'my_max' => $prefs->max_distance_km,

@@ -55,7 +55,7 @@ class ReferralTest extends TestCase
         $this->assertNull($referral->fresh()->profile_completed_at);
 
         $this->sendText($tg, 'Nare');
-        $this->sendText($tg, '02.02.1999');
+        $this->sendText($tg, '27');
         $this->tap($tg, 'reg:g:woman');
         $this->tap($tg, 'reg:i:men');
         $this->sendText($tg, '🏙 Choose a city');

@@ -38,6 +38,8 @@ class DataExportService
             ],
             'profile' => $profile ? [
                 'display_name' => $profile->display_name,
+                'age' => $profile->age(),
+                // Only for profiles created before ages were entered as a number.
                 'birth_date' => $profile->birth_date?->toDateString(),
                 'gender' => $profile->gender?->value,
                 'bio' => $profile->bio,

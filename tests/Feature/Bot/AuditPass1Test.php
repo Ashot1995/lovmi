@@ -7,6 +7,7 @@ use App\Enums\ReportCategory;
 use App\Logging\RedactSecrets;
 use App\Models\FinancialAuditLog;
 use App\Models\PaymentEvent;
+use App\Models\Profile;
 use App\Models\ProfileSkip;
 use App\Models\Report;
 use App\Models\User;
@@ -99,11 +100,12 @@ class AuditPass1Test extends MonetizationTestCase
         $this->assertSame(ModerationStatus::Held, $new->profile->fresh()->moderation_status);
     }
 
-    public function test_people_aged_99_can_register(): void
+    public function test_older_profiles_keep_their_age_from_the_birth_date(): void
     {
-        $service = app(ProfileService::class);
-        $this->assertSame(ProfileService::BIRTH_OK, $service->classifyBirthDate(CarbonImmutable::today('UTC')->subYears(99)->subDays(40)));
-        $this->assertSame(ProfileService::BIRTH_INVALID, $service->classifyBirthDate(CarbonImmutable::today('UTC')->subYears(100)->subDay()));
+        // Profiles created before ages were entered as a number: whole years from the real birth date.
+        $profile = new Profile(['birth_date' => CarbonImmutable::today('UTC')->subYears(99)->subDays(40)]);
+        $this->assertSame(99, $profile->age());
+        $this->assertSame(ProfileService::AGE_OK, app(ProfileService::class)->classifyAge($profile->age()));
     }
 
     public function test_hidden_member_can_still_report_from_a_card(): void

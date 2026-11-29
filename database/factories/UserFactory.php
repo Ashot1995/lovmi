@@ -59,7 +59,9 @@ class UserFactory extends Factory
                 $created = Profile::query()->create(array_merge([
                     'user_id' => $user->id,
                     'display_name' => 'Tester'.chr(65 + $user->id % 26),
-                    'birth_date' => now()->subYears(25)->subDays(10)->toDateString(),
+                    // Entered age (registration since 2026-11-29). Pass 'birth_date' to model an older profile.
+                    'age_years' => 25,
+                    'age_set_on' => now()->toDateString(),
                     'gender' => Gender::Woman,
                     'bio' => 'Synthetic test profile.',
                     'country_code' => 'AM',

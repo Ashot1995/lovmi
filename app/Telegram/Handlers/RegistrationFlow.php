@@ -25,10 +25,10 @@ use Illuminate\Support\Facades\DB;
  */
 class RegistrationFlow
 {
-    public const STEPS = ['language', 'consent', 'name', 'birth_date', 'gender', 'interest', 'location', 'photos', 'bio', 'intention', 'contact', 'preview'];
+    public const STEPS = ['language', 'consent', 'name', 'age', 'gender', 'interest', 'location', 'photos', 'bio', 'intention', 'contact', 'preview'];
 
     /** Steps a member may reopen from the preview. */
-    private const EDITABLE = ['name', 'birth_date', 'gender', 'interest', 'location', 'photos', 'bio', 'intention'];
+    private const EDITABLE = ['name', 'age', 'gender', 'interest', 'location', 'photos', 'bio', 'intention'];
 
     public function __construct(
         private readonly ProfileService $profiles,
@@ -107,13 +107,14 @@ class RegistrationFlow
                 return;
 
             case 'agek':
-                if ($isRegistration && $step === 'birth_date') {
+                // The under-18 confirmation, in registration and when a published member edits their age.
+                if ($step === 'age') {
                     $ctx->removeButtons();
-                    if ($arg === 'yes' && isset($state->data['pending_birth'])) {
+                    if ($arg === 'yes' && isset($state->data['pending_age'])) {
                         $this->profiles->lockUnderage($user);
                         $ctx->send($ctx->t('registration.underage_locked'));
                     } else {
-                        $this->setData($ctx, ['pending_birth' => null]);
+                        $this->setData($ctx, ['pending_age' => null]);
                         $this->prompt($ctx);
                     }
                 }
@@ -291,30 +292,26 @@ class RegistrationFlow
 
                 return;
 
-            case 'birth_date':
-                if ($state->flow !== 'registration') {
-                    $ctx->clearState();
+            case 'age':
+                // A whole number, 18–100 (registration and profile editing).
+                $age = $text === null ? null : $this->profiles->parseAge($text);
+                $verdict = $this->profiles->classifyAge($age);
+                if ($verdict === ProfileService::AGE_INVALID) {
+                    $ctx->send($ctx->t('validation.age', ['min' => (int) config('lovmi.min_age'), 'max' => (int) config('lovmi.max_age')]));
 
                     return;
                 }
-                $date = $text === null ? null : $this->profiles->parseBirthDate($text);
-                $verdict = $this->profiles->classifyBirthDate($date);
-                if ($verdict === ProfileService::BIRTH_INVALID) {
-                    $ctx->send($ctx->t('validation.birth_date'));
-
-                    return;
-                }
-                if ($verdict === ProfileService::BIRTH_UNDERAGE) {
+                if ($verdict === ProfileService::AGE_UNDERAGE) {
                     // Guard against typos before locking the account.
-                    $this->setData($ctx, ['pending_birth' => $date->toDateString()]);
-                    $ctx->send($ctx->t('registration.underage_confirm', ['date' => $date->format('d.m.Y'), 'age' => $date->age]), Keyboard::inline([
+                    $this->setData($ctx, ['pending_age' => $age]);
+                    $ctx->send($ctx->t('registration.underage_confirm', ['age' => $age]), Keyboard::inline([
                         [[$ctx->t('buttons.underage_yes'), 'reg:agek:yes']],
                         [[$ctx->t('buttons.underage_no'), 'reg:agek:no']],
                     ]));
 
                     return;
                 }
-                $this->profiles->setBirthDate($this->profile($ctx), $date);
+                $this->profiles->setAge($this->profile($ctx), $age);
                 $this->advance($ctx);
 
                 return;
@@ -398,8 +395,8 @@ class RegistrationFlow
                 $ctx->send($p($progress.$ctx->t('registration.name')), Keyboard::inline([$back]));
                 break;
 
-            case 'birth_date':
-                $ctx->send($p($progress.$ctx->t('registration.birth_date')), Keyboard::inline([$back]));
+            case 'age':
+                $ctx->send($p($progress.$ctx->t('registration.age', ['min' => (int) config('lovmi.min_age'), 'max' => (int) config('lovmi.max_age')])), Keyboard::inline([$back]));
                 break;
 
             case 'gender':
@@ -623,7 +620,7 @@ class RegistrationFlow
 
         if ($missing !== []) {
             // Something mandatory is still missing: go to the first such step instead.
-            $step = ['name' => 'name', 'birth_date' => 'birth_date', 'gender' => 'gender', 'interest' => 'interest', 'location' => 'location', 'photos' => 'photos', 'contact' => 'contact'][$missing[0]];
+            $step = ['name' => 'name', 'age' => 'age', 'gender' => 'gender', 'interest' => 'interest', 'location' => 'location', 'photos' => 'photos', 'contact' => 'contact'][$missing[0]];
             $ctx->setState('registration', $step, ['return' => true]);
             $this->prompt($ctx, $ctx->t('registration.missing', ['field' => $ctx->t('fields.'.$step)]));
 

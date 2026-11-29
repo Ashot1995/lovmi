@@ -13,7 +13,7 @@ return [
     ],
 
     'min_age' => 18,
-    'max_age' => 99,
+    'max_age' => 100,
 
     'likes' => [
         // Unique profile likes per identity per calendar day. Same for everyone in the free release.

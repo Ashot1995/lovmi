@@ -25,6 +25,7 @@ use App\Services\ModerationService;
 use App\Services\ReportService;
 use App\Services\UserResolver;
 use Illuminate\Foundation\Testing\DatabaseMigrations;
+use Illuminate\Foundation\Testing\RefreshDatabaseState;
 use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 
@@ -36,6 +37,19 @@ use Tests\TestCase;
 class ConcurrencyTest extends TestCase
 {
     use DatabaseMigrations;
+
+    /**
+     * Each test starts from migrate:fresh (committed data is needed across forked processes). No rollback
+     * afterwards: the next test rebuilds the schema anyway, and rolling back the age migration is refused
+     * on purpose while profiles registered with an age exist (no birth dates are invented).
+     */
+    public function runDatabaseMigrations(): void
+    {
+        $this->beforeRefreshingDatabase();
+        $this->refreshTestDatabase();
+        $this->afterRefreshingDatabase();
+        $this->beforeApplicationDestroyed(fn () => RefreshDatabaseState::$migrated = false);
+    }
 
     protected function setUp(): void
     {

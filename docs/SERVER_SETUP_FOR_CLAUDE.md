@@ -316,6 +316,8 @@ Monitor:
 - `sudo -u www-data php artisan lovmi:health --telegram`
 - `sudo -u www-data php artisan queue:failed`
 - Admin → Monetization → Payment events (`unmatched`/`failed`), once payments are on.
+- Admin → Audit log: `admin.login_failed` spikes and unexpected `admin.login` entries. Two-factor is
+  optional, so a password alone signs in; also confirm the nginx `limit_req` on `/admin/login` is active.
 
 ## 14. Updating later
 
