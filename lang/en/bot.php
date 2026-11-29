@@ -87,7 +87,6 @@ return [
         'invite' => '🎁 Invite friends',
         'keep_browsing' => '🔍 Discover people',
         'see_likes' => '❤️ See who liked me',
-        'view_profile' => '👤 View profile',
         'unmatch' => '💔 Unmatch',
         'edit_name' => '✏️ Name',
         'edit_age' => '🎂 Age',
@@ -258,7 +257,6 @@ return [
         'footer' => '❤️ This person liked you. People waiting for your answer: :count',
         'super_badge' => '⭐ Super Like',
         'disabled' => 'This section is not available right now.',
-        'locked' => "❤️ :count people liked you.\n\nSeeing who they are is a Premium feature. You can still like them back when you meet them in discovery.",
         'premium_only' => 'Seeing who liked you is a Premium feature.',
     ],
     'matches' => [
@@ -408,6 +406,13 @@ return [
         'not_allowed' => 'Undo is a Premium feature.',
         'premium_only' => 'Undo the last skip with Premium. See /premium.',
     ],
+    'offer' => [
+        'matches' => "💞 <b>Your matches</b>\n\nMutual matches: <b>:count</b>.\n\nWith Premium you can open your full match list at any time: photos, profiles and Telegram contacts.\n\nNew matches always reach you for free, in a message with the person's Telegram profile.",
+        'likes' => "❤️ <b>Who liked you</b>\n\nPeople waiting for your answer: <b>:count</b>.\n\nWith Premium you see who they are and can like them back right away.",
+        'price' => '⭐ <b>Premium: :stars Stars per 30 days.</b> Renews automatically; you can cancel at any time.',
+        'not_on_sale' => 'Premium is not on sale yet. It will appear in /premium as soon as it is available.',
+        'premium_section' => 'This section is part of Premium.',
+    ],
     'premium' => [
         'title' => '💎 <b>Lovmi Premium</b>',
         'status_free' => 'You are using Lovmi for free.',
@@ -420,6 +425,7 @@ return [
         'premium_lines' => [
             'unlimited' => '• Unlimited likes (with a fair-use limit)',
             'who' => '• See who liked you',
+            'matches' => '• Your full list of matches at any time',
             'undo' => '• Undo your last skip',
             'visibility' => '• Higher visibility in discovery',
             'filters' => '• Advanced filters',
@@ -427,7 +433,7 @@ return [
             'boosts' => '• :boosts boost credit(s) every month',
             'no_ads' => '• No sponsored cards',
         ],
-        'compare' => "<b>Free and Premium</b>\n\n<b>Free</b>\n• :limit likes per day\n• Unlimited browsing and skipping\n• Matches and direct contact on Telegram\n• Basic filters (gender, age, distance)\n• Who liked you: :who\n• Boosts, Super Likes and extra likes, when offered in /premium\n• Sponsored cards may appear\n\n<b>Premium</b>\n:premium\n\nDirect Telegram contact with your matches is free for everyone. Your matches are never affected when Premium ends.",
+        'compare' => "<b>Free and Premium</b>\n\n<b>Free</b>\n• :limit likes per day\n• Unlimited browsing and skipping\n• Match notifications with the person's Telegram profile\n• Basic filters (gender, age, distance)\n• Who liked you: :who\n• Boosts, Super Likes and extra likes, when offered in /premium\n• Sponsored cards may appear\n\n<b>Premium</b>\n:premium\n\nDirect Telegram contact with your matches is free for everyone. Your matches are never affected when Premium ends.",
         'mode_everyone' => 'free for everyone',
         'mode_premium' => 'Premium only',
         'mode_disabled' => 'not available',

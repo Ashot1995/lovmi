@@ -4,6 +4,7 @@ namespace App\Telegram\Handlers;
 
 use App\Models\DatingMatch;
 use App\Models\User;
+use App\Monetization\Features;
 use App\Services\BlockService;
 use App\Services\MatchService;
 use App\Services\TelegramContact;
@@ -24,10 +25,29 @@ class MatchesHandler
         private readonly ProfileCard $card,
     ) {}
 
+    /** The "My matches" list and cards are a Premium section (feature switch my_matches). Checked on every request. */
+    private function hasAccess(Context $ctx): bool
+    {
+        return app(Features::class)->includedFor('my_matches', $ctx->user);
+    }
+
+    /** Free members: the number of matches they have, what Premium shows, the price and a purchase button. */
+    private function offer(Context $ctx): void
+    {
+        $ctx->clearState();
+        $count = $this->matches->activeFor($ctx->user)->count();
+        app(PremiumHandler::class)->offer($ctx, $ctx->t('offer.matches', ['count' => $count]));
+    }
+
     public function list(Context $ctx, mixed $page = 0): void
     {
         $page = max(0, (int) $page);
         $user = $ctx->user;
+        if (! $this->hasAccess($ctx)) {
+            $this->offer($ctx);
+
+            return;
+        }
 
         $matches = $this->matches->activeFor($user)->orderByDesc('id')
             ->offset($page * self::PER_PAGE)->limit(self::PER_PAGE + 1)->get();
@@ -72,6 +92,14 @@ class MatchesHandler
         if ($action === 'list') {
             $ctx->clearState();
             $this->list($ctx, $args[1] ?? 0);
+
+            return;
+        }
+        // Premium on the server, for every button (also old or forged ones). Unmatch, Block and Report stay
+        // possible from a card already on screen: safety and leaving a match are never behind a paywall.
+        if (! in_array($action, ['unmatch', 'unmatch_yes', 'block', 'block_yes', 'report'], true) && ! $this->hasAccess($ctx)) {
+            $ctx->answer($ctx->t('offer.premium_section'), true);
+            $this->offer($ctx);
 
             return;
         }

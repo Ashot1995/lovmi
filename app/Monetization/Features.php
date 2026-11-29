@@ -27,6 +27,8 @@ class Features
         'emergency_stop' => [['disabled', 'enabled'], 'Emergency stop: refuse all payment checkouts'],
         'premium' => [['disabled', 'enabled'], 'Premium subscription can be bought'],
         'who_liked_me' => [['disabled', 'everyone', 'premium'], 'See who liked you'],
+        // No "disabled": match notifications always reach everyone; this governs the "My matches" list.
+        'my_matches' => [['everyone', 'premium'], 'My matches list'],
         'undo_skip' => [['disabled', 'everyone', 'premium'], 'Undo last skip'],
         'priority_visibility' => [['disabled', 'premium'], 'Priority visibility for Premium'],
         'boost' => [['disabled', 'purchase'], 'Profile Boost'],

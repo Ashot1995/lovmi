@@ -66,11 +66,7 @@ class LikesHandler
             // Free members in Premium-only mode: the real number, no profile data, an honest upgrade offer.
             $count = $this->discovery->receivedLikes($user)->count();
             $ctx->clearState();
-            $ctx->send($ctx->t($count > 0 ? 'received.locked' : 'received.empty', ['count' => $count]),
-                Keyboard::inline(array_values(array_filter([
-                    $count > 0 ? [[$ctx->t('buttons.premium'), 'pm:main']] : null,
-                    [[$ctx->t('buttons.keep_browsing'), 'menu:search']],
-                ]))));
+            app(PremiumHandler::class)->offer($ctx, $ctx->t('offer.likes', ['count' => $count]));
 
             return;
         }
@@ -127,6 +123,9 @@ class LikesHandler
         if ($access !== 'full' && ! in_array($action, ['block', 'report'], true)) {
             $ctx->answer($ctx->t($access === 'disabled' ? 'received.disabled' : 'received.premium_only'), true);
             $ctx->removeButtons();
+            if ($access === 'count_only') {
+                app(PremiumHandler::class)->offer($ctx, $ctx->t('offer.likes', ['count' => $this->discovery->receivedLikes($user)->count()]));
+            }
 
             return;
         }

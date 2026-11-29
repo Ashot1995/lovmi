@@ -121,6 +121,24 @@ class PremiumHandler
         ]));
     }
 
+    /**
+     * The Premium offer shown when a free member opens a Premium section ("My matches", "Who liked me"):
+     * what the section holds, the current price and a purchase button (when Premium is on sale).
+     */
+    public function offer(Context $ctx, string $intro): void
+    {
+        $product = $this->catalog->forSale('subscription')->first();
+        $price = $product?->currentPrice();
+        $text = $intro."\n\n".($price !== null
+            ? $ctx->t('offer.price', ['stars' => $price->stars])
+            : $ctx->t('offer.not_on_sale'));
+        $ctx->send($text, Keyboard::inline(array_values(array_filter([
+            $price !== null ? [[$ctx->t('buttons.premium_buy', ['stars' => $price->stars]), 'pm:buy:'.$product->code]] : null,
+            [[$ctx->t('buttons.premium_compare'), 'pm:cmp']],
+            [[$ctx->t('buttons.keep_browsing'), 'menu:search']],
+        ]))));
+    }
+
     private function compare(Context $ctx): void
     {
         $ctx->send($ctx->t('premium.compare', [
@@ -141,6 +159,7 @@ class PremiumHandler
         $lines = [
             'unlimited' => true,
             'who' => $f->mode('who_liked_me') === 'premium',
+            'matches' => $f->mode('my_matches') === 'premium',
             'undo' => $f->mode('undo_skip') === 'premium',
             'visibility' => $f->mode('priority_visibility') === 'premium',
             'filters' => collect(Features::FILTERS)->contains(fn (string $key): bool => $f->mode($key) === 'premium'),

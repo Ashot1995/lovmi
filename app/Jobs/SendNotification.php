@@ -4,6 +4,7 @@ namespace App\Jobs;
 
 use App\Enums\NotificationType;
 use App\Models\Notification;
+use App\Models\Profile;
 use App\Models\User;
 use App\Monetization\Features;
 use App\Services\BlockService;
@@ -13,6 +14,7 @@ use App\Services\Metrics;
 use App\Services\TelegramContact;
 use App\Support\Html;
 use App\Telegram\Keyboard;
+use App\Telegram\ProfileCard;
 use App\Telegram\TelegramApiException;
 use App\Telegram\TelegramClient;
 use Carbon\CarbonImmutable;
@@ -245,7 +247,7 @@ class SendNotification implements ShouldQueue
                 if ($this->retriedWithoutLink && str_starts_with((string) $url, 'tg://')) {
                     $url = null;
                 }
-                $name = Html::e($other->profile->display_name);
+                $profile = $other->profile->loadMissing('city');
                 $line = match (true) {
                     $username !== null => $t('matches.contact_username', ['username' => Html::e($username)]),
                     $url !== null => $t('matches.contact_link'),
@@ -253,11 +255,12 @@ class SendNotification implements ShouldQueue
                 };
 
                 return [
-                    $t('notify.match', ['name' => $name])."\n\n".$line,
+                    self::matchCaption($t('notify.match', ['name' => Html::e($profile->display_name)]), $profile, $locale, $line),
+                    // One button: the other person's Telegram profile. Free for everyone (no Premium needed).
                     $url !== null
-                        ? Keyboard::inline([[['text' => $t('buttons.open_telegram_of', ['name' => $other->profile->display_name]), 'url' => $url]]])
-                        : Keyboard::inline([[[$t('buttons.view_profile'), 'm:view:'.$match->public_id]]]),
-                    $other->profile->photos()->value('telegram_file_id'),
+                        ? Keyboard::inline([[['text' => $t('buttons.open_telegram_of', ['name' => $profile->display_name]), 'url' => $url]]])
+                        : null,
+                    $profile->photos()->value('telegram_file_id'),
                 ];
 
             case NotificationType::Moderation:
@@ -300,5 +303,27 @@ class SendNotification implements ShouldQueue
         }
 
         return null;
+    }
+
+    /**
+     * The match hand-over: headline, then the other person's card (name, age, city, details, description)
+     * and their contact line. Telegram photo captions are limited to 1024 characters: the description is
+     * shortened when needed, never the headline or the contact.
+     */
+    public static function matchCaption(string $headline, Profile $profile, string $locale, string $contactLine): string
+    {
+        $card = app(ProfileCard::class);
+        $build = fn (Profile $p) => $headline."\n\n".$card->caption($p, $locale)."\n\n".$contactLine;
+        $caption = $build($profile);
+        $visible = fn (string $html) => mb_strlen(html_entity_decode(strip_tags($html), ENT_QUOTES | ENT_HTML5));
+        if ($visible($caption) <= 1024 || blank($profile->bio)) {
+            return $caption;
+        }
+        $copy = clone $profile;
+        $bio = (string) $profile->bio;
+        $room = max(0, mb_strlen($bio) - ($visible($caption) - 1024) - 1);
+        $copy->bio = $room > 0 ? mb_substr($bio, 0, $room).'…' : null;
+
+        return $build($copy);
     }
 }
