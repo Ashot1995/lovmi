@@ -203,6 +203,13 @@ class FeatureSwitches extends Page
                 $admin = Access::require('monetization.manage');
                 $target = (string) ($data['target'] ?? '');
                 abort_unless(in_array($target, ['enabled', 'disabled'], true), 422);
+                // Telegram requires working payment support: /paysupport must name a contact before sales open.
+                if ($key === 'payments' && $target === 'enabled' && blank(config('lovmi.monetization.support_contact'))) {
+                    Notification::make()->title('Set LOVMI_PAYMENT_SUPPORT_CONTACT in the server .env first (shown by /paysupport). Payments stay disabled.')
+                        ->danger()->persistent()->send();
+
+                    return;
+                }
                 if (app(Features::class)->mode($key) === $target) {
                     Notification::make()->title('Another administrator changed this switch in the meantime. Nothing was changed.')->warning()->send();
 

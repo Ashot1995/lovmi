@@ -285,12 +285,18 @@ class SendNotification implements ShouldQueue
 
             case NotificationType::Premium:
                 $kind = (string) ($payload['kind'] ?? '');
+                // A banned or suspended member cannot open /premium: no "renew in /premium" nudges, and
+                // other Premium messages (payment, refund) go out without the button.
+                $restricted = $user->isRestricted();
+                if ($restricted && in_array($kind, ['expired', 'renewed', 'granted'], true)) {
+                    return null;
+                }
 
                 return [$t('premium.notify_'.$kind, [
                     'quantity' => (int) ($payload['quantity'] ?? 0),
                     'stars' => (int) ($payload['stars'] ?? 0),
                     'until' => (string) ($payload['until'] ?? ''),
-                ]), Keyboard::inline([[[$t('buttons.premium'), 'pm:main']]])];
+                ]), $restricted ? null : Keyboard::inline([[[$t('buttons.premium'), 'pm:main']]])];
         }
 
         return null;

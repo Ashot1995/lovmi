@@ -112,6 +112,8 @@ class MonetizationConfigurationTest extends MonetizationTestCase
 
     public function test_payment_master_switches_are_separate_confirmed_actions(): void
     {
+        // Enabling payments requires a /paysupport contact (Telegram requires working payment support).
+        config(['lovmi.monetization.support_contact' => '@lovmi_support']);
         $admin = $this->signIn('super_admin');
         $features = app(Features::class);
 

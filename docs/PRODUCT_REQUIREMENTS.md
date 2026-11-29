@@ -13,7 +13,8 @@ Lovmi is a free dating service that runs entirely inside Telegram through the ex
 `@Lovmi_bot`. First market: Armenia. Languages: Armenian, Russian, English. Adults (18+) only.
 
 Core loop: register → publish profile → browse candidate cards → like / skip → mutual like creates
-a match → matched people talk through the bot and may choose to share their Telegram contact.
+a match → both people receive each other's Telegram profile (with their consent) and talk directly on
+Telegram; Lovmi has no internal chat.
 
 Hard business rule: **20 unique profile likes per user per calendar day** (UTC reset, configurable),
 identical for everyone during the free release.

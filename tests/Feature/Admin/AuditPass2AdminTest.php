@@ -3,10 +3,12 @@
 namespace Tests\Feature\Admin;
 
 use App\Enums\UserStatus;
+use App\Filament\Pages\Monetization\FeatureSwitches;
 use App\Filament\Resources\Members\Pages\ViewMember;
 use App\Filament\Resources\Monetization\Subscriptions\Pages\ViewSubscription;
 use App\Filament\Support\MonetizationStats;
 use App\Models\Subscription;
+use App\Monetization\Features;
 use App\Monetization\SubscriptionService;
 use App\Services\AccountDeletionService;
 use Illuminate\Contracts\Cache\LockTimeoutException;
@@ -68,5 +70,14 @@ class AuditPass2AdminTest extends MonetizationTestCase
 
         Livewire::test(ViewSubscription::class, ['record' => $subscription->id])
             ->assertActionHidden('extend');
+    }
+
+    public function test_payments_cannot_be_enabled_without_a_support_contact(): void
+    {
+        $this->signIn('super_admin');
+        config(['lovmi.monetization.support_contact' => null]);
+        Livewire::test(FeatureSwitches::class)->callAction('togglePayments');
+
+        $this->assertFalse(app(Features::class)->isOn('payments'));
     }
 }

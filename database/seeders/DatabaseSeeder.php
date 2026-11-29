@@ -18,7 +18,7 @@ class DatabaseSeeder extends Seeder
             throw new RuntimeException('Seeding synthetic profiles is only allowed in local and testing environments.');
         }
 
-        $count = (int) env('LOVMI_SEED_MEMBERS', 50);
+        $count = (int) config('lovmi.seed_members', 50);
         $genders = ['man', 'woman', 'non_binary'];
         $interests = ['men', 'women', 'everyone'];
 

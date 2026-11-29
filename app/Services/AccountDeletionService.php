@@ -172,16 +172,21 @@ class AccountDeletionService
             ->whereIn('status', ['active', 'cancelled'])
             ->where('current_period_end', '>', now()->subHours((int) config('lovmi.monetization.renewal_grace_hours', 12)))
             ->orderBy('updated_at')
-            ->whereNotExists(fn ($q) => $q->from('users')->whereColumn('users.identity_hash', 'subscriptions.identity_hash')->where('users.status', '!=', 'deleted'))
+            ->whereNotExists(fn ($q) => $q->from('users')->whereColumn('users.identity_hash', 'subscriptions.identity_hash')->whereNotIn('users.status', ['deleted', 'banned']))
             ->limit(100)->pluck('identity_hash')->unique();
         foreach ($hashes as $hash) {
-            $this->stopRenewalsFor($hash);
+            $banned = User::query()->where('identity_hash', $hash)->where('status', 'banned')->exists();
+            $this->stopRenewalsFor($hash, $banned ? 'banned' : 'account_deleted');
         }
 
         return $hashes->count();
     }
 
-    private function stopRenewalsFor(string $identityHash): void
+    /**
+     * Turns off Telegram renewal of every Stars subscription of this person (account deleted or banned:
+     * someone who cannot use Lovmi must not keep being charged). Failures are retried by the scheduler.
+     */
+    public function stopRenewalsFor(string $identityHash, string $by = 'account_deleted'): void
     {
         $subscriptions = Subscription::query()->where('identity_hash', $identityHash)
             ->where('source', 'stars')->where('auto_renew', true)->get();
@@ -191,7 +196,7 @@ class AccountDeletionService
                 if ($telegramUserId) {
                     app(TelegramClient::class)->editUserStarSubscription((int) $telegramUserId, $subscription->telegram_payment_charge_id, true);
                 }
-                app(SubscriptionService::class)->markRenewal($subscription, false, 'account_deleted');
+                app(SubscriptionService::class)->markRenewal($subscription, false, $by);
             } catch (\Throwable $e) {
                 $subscription->touch();
                 report($e);

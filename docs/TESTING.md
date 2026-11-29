@@ -19,12 +19,12 @@ Run on 2026-11-29, macOS arm64, PHP 8.5.7, PostgreSQL 17.12:
 
 | | |
 |---|---|
-| Tests | **452** |
-| Passed | 452 |
+| Tests | **458** |
+| Passed | 458 |
 | Failed | 0 |
 | Skipped | 0 |
-| Assertions | 8,546 |
-| Duration | ~85 s |
+| Assertions | 8,558 |
+| Duration | ~88 s |
 
 ## What is covered
 
@@ -36,7 +36,7 @@ Run on 2026-11-29, macOS arm64, PHP 8.5.7, PostgreSQL 17.12:
 | Concurrency | `ConcurrencyTest` | **real forked processes** with their own DB connections, released at the same instant, committed data: 40 simultaneous likes → exactly 20; 15 simultaneous likes at 18 used → exactly 2; 12 identical likes → 1; 6 rounds of simultaneous mutual likes → exactly one match and one notification each; 25 members liking one profile → all succeed; account deletion racing a block and a report (8 rounds) → no deadlock; 2 simultaneous reports at the auto-hold threshold → profile held (5 rounds); re-registration racing a ban of the old account → new account banned (8 rounds; see the note in REVIEW_REPORT 5-01) |
 | Matches & Telegram contact | `Bot/MatchTest`, `Bot/TelegramContactTest` | one-sided vs mutual, duplicate prevention, notification dedupe, match notification with photo/@username/one Telegram button, link fallback, no contact before a match, consent required, no contact across block/ban/third party, internal chat removed, received likes |
 | Safety & privacy | `Bot/SafetyAndPrivacyTest` | reports (categories, priority, dedupe, rate limit, auto-hold), blocking everywhere, ban/suspend/appeal flows, warnings, hiding, deletion (what is removed), retention purge, data export contents, notification preferences, quiet hours, bot blocked by member, settings validation, language switching, photo management |
-| Telegram integration | `Bot/TelegramIntegrationTest` | valid/invalid/unsupported updates, duplicates, all 14 commands, webhook secret (missing/wrong/unset), async webhook + exactly-once processing, malformed bodies, handler failures, API errors and network failures without token leakage, log redaction, 429 `retry_after`, 5xx retry, 403 blocked, per-member flood limit, health endpoint, polling refuses a webhook or a wrong bot, offset confirmation, `setMyCommands` in 4 scopes |
+| Telegram integration | `Bot/TelegramIntegrationTest` | valid/invalid/unsupported updates, duplicates, all 16 commands, webhook secret (missing/wrong/unset), async webhook + exactly-once processing, malformed bodies, handler failures, API errors and network failures without token leakage, log redaction, 429 `retry_after`, 5xx retry, 403 blocked, per-member flood limit, health endpoint, polling refuses a webhook or a wrong bot, offset confirmation, `setMyCommands` in 4 scopes |
 | Referrals | `Bot/ReferralTest` | deep link, full funnel, self-referral, repeat/existing accounts, malformed codes, delete + rejoin, DB constraints |
 | Review regressions | `Bot/ReviewRegressionTest`, `Admin/ReviewRegressionAdminTest` | one test per accepted review finding (see REVIEW_REPORT.md) |
 | Admin | `Admin/*` | login, wrong password, throttling, mandatory 2FA set-up, TOTP challenge, inactive admins, role matrix over every page, analyst sees no personal data, dashboard numbers, member search/filters, every moderation action incl. audit rows, reports, review queue, appeals, read-only history/audit, admin management, settings, photo proxy |

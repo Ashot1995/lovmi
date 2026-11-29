@@ -116,7 +116,11 @@ class SubscriptionService
             ->when($exceptOrderId, fn ($q) => $q->where('id', '!=', $exceptOrderId))->exists();
     }
 
-    /** Same predicate as Membership: an auto-renewing subscription keeps running through the grace period. */
+    /**
+     * Same predicate as Membership: an auto-renewing subscription keeps running through the grace period.
+     *
+     * @return Builder<Subscription>
+     */
     private function runningStarsQuery(string $identityHash): Builder
     {
         $grace = now()->subHours((int) config('lovmi.monetization.renewal_grace_hours', 12));

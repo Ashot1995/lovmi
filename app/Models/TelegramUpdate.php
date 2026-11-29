@@ -9,7 +9,7 @@ use Illuminate\Support\Carbon;
  * @property int $update_id
  * @property string $type
  * @property string $status
- * @property string|null $payload
+ * @property array<array-key, mixed>|null $payload
  * @property string|null $error
  * @property int $attempts
  * @property Carbon $received_at

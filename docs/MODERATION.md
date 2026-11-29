@@ -40,7 +40,7 @@ The admin queue sorts by priority, then age.
 | Note | `users.note` | internal only |
 | Warning | `users.warn` | counter + message with reason |
 | Suspend 1/3/7/30 days | `users.suspend` | no access until the date; ends automatically |
-| Ban | `users.ban` | permanent; identity hash banned, so re-registration stays banned |
+| Ban | `users.ban` | permanent; identity hash banned, so re-registration stays banned; Premium renewal turned off at Telegram (no automatic refund) |
 | Restore | `users.restore` | lifts suspension/ban; the member returns to the visibility they had chosen (e.g. hidden) |
 | Approve / reject profile | `profiles.review` | rejected profiles are hidden with the reason; an edit sends them back to the queue as *resubmitted* but they stay hidden until approved |
 | Remove photo | `profiles.review` | photo deleted; the only photo cannot be removed — reject the profile instead |

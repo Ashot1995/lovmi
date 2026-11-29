@@ -273,7 +273,11 @@ class DiscoveryService
         );
     }
 
-    /** Likes waiting for the viewer's answer, from people who are still available. */
+    /**
+     * Likes waiting for the viewer's answer, from people who are still available.
+     *
+     * @return Builder<Like>
+     */
     public function receivedLikes(User $viewer): Builder
     {
         $statuses = $this->eligibility->visibleModerationStatuses();

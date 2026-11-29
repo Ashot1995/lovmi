@@ -96,6 +96,9 @@ return [
 
     // Defaults for monetisation numbers; the live values are edited in the admin panel (app_settings).
     // Feature switches live in the feature_flags table (App\Monetization\Features), not here.
+    // Synthetic members created by `db:seed` (local and testing only).
+    'seed_members' => (int) env('LOVMI_SEED_MEMBERS', 50),
+
     'monetization' => [
         // Readiness check for `lovmi:payments`: highest Premium price in Stars that keeps one purchase within the
         // ~$3 target: Stars are bought in packs, and the next pack above 100 Stars costs more than $3

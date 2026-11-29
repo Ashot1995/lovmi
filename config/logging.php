@@ -140,8 +140,8 @@ return [
             'handler' => NullHandler::class,
         ],
 
+        // Laravel builds this logger without taps; App\Logging\RedactingLogManager adds the redaction.
         'emergency' => [
-            'tap' => [RedactSecrets::class],
             'path' => storage_path('logs/laravel.log'),
         ],
 

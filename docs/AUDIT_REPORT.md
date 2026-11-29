@@ -13,9 +13,10 @@ Detailed per-finding log: REVIEW_REPORT.md → "Round 3". This file is the summa
 | Static analysis | none installed |
 | Production server | SSH key login refused for every user tried; not audited from inside (see §12) |
 
-## 2. Findings by severity (48 confirmed across 4 passes + 1 accepted)
+## 2. Findings by severity (57 confirmed across 6 passes + 1 accepted)
 
 - **Critical: 0. High: 0.**
+- **Medium (pass 5):** a ban did not stop Premium auto-renewal, so a banned member kept being charged.
 - **Medium / low-medium (functional, privacy):**
   - a reported profile came back to the reporter;
   - re-registration escaped an automatic hold;
@@ -92,8 +93,10 @@ Kept for compatibility:
 
 ## 7. Changed files
 
-`git diff --stat 870b128` reports 117 files changed, 1,745 insertions and 774 deletions, plus untracked
-`tests/Feature/Bot/AuditPass4Test.php`. The owner committed intermediate states during the audit
+See `git diff --stat 870b128` for the exact list (the owner committed intermediate states; the last
+pass's changes are uncommitted). Additional in passes 5–6: `app/Logging/RedactingLogManager.php`, model
+`@property` docblocks for all models, `tests/Feature/Bot/AuditPass4Test.php`, `AuditPass5Test.php`,
+`tests/Unit/EmergencyLogRedactionTest.php`. The owner committed intermediate states during the audit
 (commits "add payment system").
 
 - Added: `ExportController.php`, migration `2026_11_29_000008_add_missing_indexes.php`, `phpstan.neon`, and six `AuditPass*` test files.
@@ -116,11 +119,11 @@ No assertion was weakened. The one changed expectation, about Super Likes, follo
 
 | Command | Result |
 |---|---|
-| `DB_DATABASE=lovmi_test3 php artisan test` | **452 passed**, 0 failed, 8,546 assertions (~85 s) |
+| `DB_DATABASE=lovmi_test3 php artisan test` | **458 passed**, 0 failed, 8,558 assertions (~88 s) |
 | `vendor/bin/pint --test` | passed |
 | `composer audit` | no advisories |
 | `DB_DATABASE=lovmi_test3 php artisan migrate:fresh` → `migrate:rollback --step=2` → `migrate` | all up/down succeeded |
-| `vendor/bin/phpstan analyse` (Larastan 3, level 5) | 444 reports, **not clean**. Most are false positives: model status columns are typed as `string` instead of their enum casts, which cascades into "always false" and "unreachable" reports. Every real item was confirmed by reading the code and is covered by the fixes above. A clean static-analysis run would need model PHPDoc or ide-helper annotations, which were not added. |
+| `php vendor/phpstan/phpstan/phpstan analyse` (Larastan 3, level 5) | 45 reports (from 444 before model `@property` docblocks, relation and Builder generics were added). Each of the 45 was reviewed: Filament `$form`/`Model $record` typing, `selectRaw` aggregate attributes, `match` over already-validated values, defensive `?->`, two no-op `array_values`. **No defect; not zero** (no baseline or ignore comments were used to hide them). |
 
 The concurrency tests (real forked processes), payment tests, admin tests, Telegram integration tests and
 localisation tests are all part of the 452.
@@ -134,10 +137,12 @@ localisation tests are all part of the 452.
 | 2 | 13 | 41 |
 | 3 | 7 | 48 |
 | 4 | 5 | 53 |
+| 5 | 5 | 58 |
+| 6 | 4 (backend reviewer: no defects) | 62 |
 
 ## 11. Final remaining review counter
 
-**53.** The counter did not reach 0: under the 5 + 1 rule it would take 53 more consecutive clean passes.
+**62.** The counter did not reach 0: under the 5 + 1 rule it would take 62 more consecutive clean passes.
 Findings are falling, both in number and in severity.
 
 ## 12. Remaining risks and blockers
@@ -153,7 +158,7 @@ Findings are falling, both in number and in severity.
      - Redis database separation, backups and monitoring;
      - OS security updates.
 2. **Review counter not at 0** (see §11).
-3. **Static analysis not clean** because of false positives (see §9).
+3. **Static analysis not at zero**: 45 reviewed reports, none a defect (see §9).
 4. **Member search at scale** (accepted, see §3).
 5. Earlier open items still stand:
    - legal review of the terms and privacy texts;

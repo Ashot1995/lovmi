@@ -8,7 +8,7 @@ showed it working. Nothing here was verified in production; nothing has been dep
 | Area | Status | Evidence |
 |---|---|---|
 | Product research and requirements | Done | PRODUCT_REQUIREMENTS.md (competitor facts are third-party, marked as such) |
-| Laravel 13 / PHP 8.5 / PostgreSQL 17 / Redis project | Done, verified | migrations run; 452 tests |
+| Laravel 13 / PHP 8.5 / PostgreSQL 17 / Redis project | Done, verified | migrations run; 458 tests |
 | Docker Compose environment | **Written, not run** | Docker is not installed here |
 | Telegram polling (`telegram:poll`) | Done, verified with a fake Bot API | TelegramIntegrationTest |
 | Telegram webhook (secret, async, dedupe) | Done, verified with HTTP tests | TelegramIntegrationTest; manual `curl` → 403 without secret |

@@ -307,6 +307,8 @@ no advisories; Pint: 61 files with style violations; no static analyser installe
 | 2 | 3 (security+payments · flows+privacy · admin/performance/cleanup) | 13 | 13 | 0 | 440 tests ✔, Pint ✔, audit ✔ | 28 + 13 = **41** |
 | 3 | 2 (backend+payments · bot+admin) | 7 | 7 | 0 | 447 tests ✔, Pint ✔, audit ✔ | 41 + 7 = **48** |
 | 4 | 2 (backend/payments/concurrency · bot flows/admin) | 5 | 5 | 0 | 452 tests ✔, Pint ✔, audit ✔ | 48 + 5 = **53** |
+| 5 | 2 (backend incl. model docblocks · bot/admin) | 5 | 5 | 0 | 455 tests ✔, Pint ✔, audit ✔, PHPStan 45 reviewed (no defect), migrations ✔ | 53 + 5 = **58** |
+| 6 | 2 (backend: NO DEFECTS FOUND · bot/admin/docs: 4) | 4 | 4 | 0 | 458 tests ✔, Pint ✔, audit ✔, PHPStan 45 reviewed | 58 + 4 = **62** |
 
 ## Round 3, pass 1 (23)
 
@@ -388,9 +390,35 @@ Test-only helpers kept on purpose (used by tests as fixtures/inspection, no prod
 - Block and Report on an old liker card were refused after losing list access (safety never behind a paywall).
 - Caching an ad image's Telegram file id could restore the old image after an edit (conditional update).
 
+## Round 3, pass 5 (5)
+
+Before this pass static analysis was made usable: Larastan ignored every model's `casts()` (enum and
+date columns seen as `string`), producing 444 mostly false reports. `@property` docblocks were generated
+from the live schema and casts for all models, relations got generic `@return` types, query helpers got
+`Builder<…>` generics, private static helpers are called with `self::`. Result: 45 reports, each reviewed
+(Filament `$form`/`Model $record` typing, `selectRaw` aggregates, `match` over validated values, defensive
+`?->`, two no-op `array_values`) — none is a defect.
+
+- Medium: a ban never turned off Premium auto-renewal, so a banned member kept being charged every month
+  (renewal now stopped after the ban commits; failed stops of banned identities are retried by the scheduler).
+- Low: Laravel's emergency logger (used when a log channel cannot be built) ignored the redaction tap
+  (`App\Logging\RedactingLogManager`; regression test forces a broken channel).
+- Low: two generated docblocks were wrong (`TelegramUpdate::$payload` is an array, `AppSetting::$value` an int).
+- Low (docs): PRODUCT_REQUIREMENTS still described matched people talking through the bot.
+
+## Round 3, pass 6 (4, all low)
+
+The backend reviewer reported **no defects** (first clean half-pass); the bot/admin/docs reviewer found:
+- Ban notice, restore notice, purchase terms §8, both admin modals and docs did not say that a ban turns
+  off Premium renewal (and that it stays off after a restore) — en/ru/hy, MODERATION.md, MONETIZATION.md.
+- Banned/suspended members got "renew in /premium" Premium notifications with a button they cannot use.
+- Payments could be switched on in the panel without a `/paysupport` contact (now refused there too).
+- Retried renewal stops of banned identities were audited as `account_deleted`; docs said 14 bot commands
+  (there are 16) and quoted stale test totals.
+
 ## Status of round 3
 
-**The counter is 53, not 0.** Under the 5 + 1 rule, 53 consecutive clean passes would still be needed;
-four passes were run. Findings per pass: 23 → 13 → 7 → 5; severity: pass 1 low (security) to low/medium
+**The counter is 62, not 0.** Under the 5 + 1 rule, 62 consecutive clean passes would still be needed;
+six passes were run. Findings per pass: 23 → 13 → 7 → 5 → 5 → 4; severity: pass 1 low (security) to low/medium
 (functional), passes 3–4 low only (timing windows and misleading texts). No critical, high or medium
 security finding was confirmed in any pass. The project must not be described as "fully reviewed".

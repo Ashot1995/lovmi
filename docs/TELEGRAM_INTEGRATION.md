@@ -80,7 +80,7 @@ The exact error description strings are not part of Telegram's documentation; th
 
 ## Commands
 
-`php artisan telegram:setup` registers the 14 commands with `setMyCommands` for the default scope
+`php artisan telegram:setup` registers the 16 commands with `setMyCommands` for the default scope
 and for `hy`, `ru`, `en` (`--descriptions` also sets the bot description texts).
 
 ## Health

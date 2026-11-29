@@ -47,6 +47,7 @@ class MatchService
         return $match;
     }
 
+    /** @return Builder<DatingMatch> */
     public function activeFor(User $user): Builder
     {
         return DatingMatch::query()

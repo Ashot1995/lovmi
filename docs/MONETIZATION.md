@@ -101,6 +101,9 @@ Telegram ─▶ successful_payment ─▶ payment_events inbox (unique per charg
   `emergency_stop` additionally refuses checkouts. Neither removes anything already bought.
 - **Account deletion** turns off renewal at Telegram; paid time is not refunded automatically
   (purchase terms §5). Payment records are kept for accounting (see PRIVACY.md).
+- **Ban** also turns off renewal at Telegram (paid time is not refunded automatically, purchase terms §8);
+  failed attempts for deleted or banned identities are retried every 5 minutes. After a restore the member
+  can turn renewal back on in /premium.
 
 ## Data model
 

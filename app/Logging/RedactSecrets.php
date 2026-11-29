@@ -14,7 +14,11 @@ class RedactSecrets
 
     public function __invoke(Logger $logger): void
     {
-        foreach ($logger->getLogger()->getHandlers() as $handler) {
+        $monolog = $logger->getLogger();
+        if (! $monolog instanceof \Monolog\Logger) {
+            return;
+        }
+        foreach ($monolog->getHandlers() as $handler) {
             $handler->pushProcessor(fn (LogRecord $record) => $record->with(
                 message: self::scrub($record->message),
                 context: self::scrubArray($record->context),

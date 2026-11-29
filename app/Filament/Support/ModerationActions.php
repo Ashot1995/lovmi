@@ -102,7 +102,7 @@ class ModerationActions
                 && static::member($record)?->status !== UserStatus::Banned
                 && (static::member($record)?->status !== UserStatus::Deleted || (static::member($record)?->identity_hash !== null
                     && ! BannedIdentity::query()->where('identity_hash', static::member($record)->identity_hash)->exists())))
-            ->modalDescription('Permanent. The ban follows the Telegram identity, also for an account that was already deleted.')
+            ->modalDescription('Permanent. The ban follows the Telegram identity, also for an account that was already deleted. Premium renewal at Telegram is turned off (paid time is not refunded automatically).')
             ->schema([static::reason()])
             ->action(function (Model $record, array $data): void {
                 $admin = Access::require(...self::permissions($record, ['users.ban']));
@@ -191,7 +191,7 @@ class ModerationActions
     {
         return self::make('restore', 'Restore', ['users.restore'], 'success', Heroicon::OutlinedArrowUturnLeft)
             ->visible(fn (Model $record): bool => Access::can('users.restore') && (bool) static::member($record)?->isRestricted())
-            ->modalDescription('Lifts the suspension or ban and tells the member.')
+            ->modalDescription('Lifts the suspension or ban and tells the member. After a ban, Premium renewal stays off until the member turns it back on in /premium.')
             ->schema([static::reason()])
             ->action(function (Model $record, array $data): void {
                 $admin = Access::require('users.restore');

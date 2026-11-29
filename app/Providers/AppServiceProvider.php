@@ -2,6 +2,7 @@
 
 namespace App\Providers;
 
+use App\Logging\RedactingLogManager;
 use App\Services\Metrics;
 use App\Services\Settings;
 use App\Telegram\TelegramClient;
@@ -16,6 +17,8 @@ class AppServiceProvider extends ServiceProvider
         $this->app->singleton(Settings::class);
         $this->app->singleton(Metrics::class);
         $this->app->singleton(TelegramClient::class);
+        // Redaction also on Laravel's emergency logger (see RedactingLogManager).
+        $this->app->singleton('log', fn ($app) => new RedactingLogManager($app));
     }
 
     public function boot(): void

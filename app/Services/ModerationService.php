@@ -79,6 +79,17 @@ class ModerationService
      */
     public function ban(User $user, AdminUser $admin, string $reason, ?Report $report = null): ?ModerationAction
     {
+        $action = $this->banTransaction($user, $admin, $reason, $report);
+        // After the commit: a banned person must not keep being charged for Premium they cannot use.
+        if ($action !== null && $user->identity_hash) {
+            app(AccountDeletionService::class)->stopRenewalsFor($user->identity_hash, 'banned');
+        }
+
+        return $action;
+    }
+
+    private function banTransaction(User $user, AdminUser $admin, string $reason, ?Report $report): ?ModerationAction
+    {
         return $this->then($user, fn () => DB::transaction(function () use ($user, $admin, $reason, $report) {
             // The identity lock serialises this with a concurrent re-registration (UserResolver), so a
             // new account cannot slip in unseen; then live rows, then the deleted row.
