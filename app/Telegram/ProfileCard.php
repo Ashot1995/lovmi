@@ -1,0 +1,58 @@
+<?php
+
+namespace App\Telegram;
+
+use App\Models\Profile;
+use App\Support\Html;
+
+/** Renders a profile exactly as other members see it. Never includes birth date, coordinates or ids. */
+class ProfileCard
+{
+    public function caption(Profile $profile, string $locale, ?float $distanceKm = null, ?string $footer = null): string
+    {
+        $t = fn (string $key, array $replace = []) => __('bot.'.$key, $replace, $locale);
+
+        $title = '<b>'.Html::e($profile->display_name).', '.$profile->age().'</b>';
+        if ($profile->verified_at !== null) {
+            $title .= ' '.$t('card.verified');
+        }
+
+        $place = [];
+        if ($city = $profile->cityLabel($locale)) {
+            $place[] = '📍 '.Html::e($city);
+        }
+        if ($distanceKm !== null) {
+            $place[] = $distanceKm < 2 ? $t('card.distance_near') : $t('card.distance', ['km' => self::bucket($distanceKm)]);
+        }
+
+        $lines = [$title];
+        if ($place !== []) {
+            $lines[] = implode(' · ', $place);
+        }
+        if (filled($profile->bio)) {
+            $lines[] = '';
+            $lines[] = Html::e($profile->bio);
+        }
+        if ($footer !== null) {
+            $lines[] = '';
+            $lines[] = $footer;
+        }
+
+        return implode("\n", $lines);
+    }
+
+    /** Coarse distances (≤2, 3, 4, 5, 10, 15, 20 … km) so repeated views cannot pinpoint anyone. */
+    public static function bucket(float $km): int
+    {
+        return match (true) {
+            $km < 5 => (int) max(2, round($km)),
+            $km < 10 => 5,
+            default => (int) (5 * round($km / 5)),
+        };
+    }
+
+    public function mainPhoto(Profile $profile): ?string
+    {
+        return $profile->photos->first()?->telegram_file_id;
+    }
+}

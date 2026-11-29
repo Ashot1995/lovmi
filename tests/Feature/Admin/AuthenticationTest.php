@@ -1,0 +1,139 @@
+<?php
+
+namespace Tests\Feature\Admin;
+
+use App\Filament\Pages\Auth\Login;
+use App\Models\AuditLog;
+use Filament\Facades\Filament;
+use Filament\Http\Middleware\AuthenticateSession;
+use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
+use Livewire\Livewire;
+use PragmaRX\Google2FA\Google2FA;
+
+class AuthenticationTest extends AdminTestCase
+{
+    private const PASSWORD = 'Test-Password-123!';
+
+    public function test_login_page_loads_without_registration_reset_or_remember_me(): void
+    {
+        $this->get('/admin/login')->assertOk()->assertSee('Lovmi Admin')
+            ->assertDontSee('Remember me')->assertDontSee('Forgot password')->assertDontSee('Sign up');
+
+        $panel = Filament::getPanel('admin');
+        $this->assertFalse($panel->hasRegistration());
+        $this->assertFalse($panel->hasPasswordReset());
+        $this->assertTrue($panel->hasProfile());
+        $this->assertSame('admin', $panel->getAuthGuard());
+        $this->assertTrue($panel->isMultiFactorAuthenticationRequired());
+        $this->get('/admin/register')->assertNotFound();
+        $this->get('/admin/password-reset/request')->assertNotFound();
+    }
+
+    public function test_guest_is_redirected_to_login(): void
+    {
+        $this->get('/admin')->assertRedirect('/admin/login');
+        $this->get('/admin/members')->assertRedirect('/admin/login');
+        $this->get('/admin/settings')->assertRedirect('/admin/login');
+    }
+
+    public function test_wrong_password_is_rejected(): void
+    {
+        $admin = $this->admin('moderator');
+
+        Livewire::test(Login::class)
+            ->fillForm(['email' => $admin->email, 'password' => 'Wrong-Password-123!'])
+            ->call('authenticate')
+            ->assertHasFormErrors(['email']);
+
+        $this->assertGuest('admin');
+        $this->assertNull($admin->fresh()->last_login_at);
+    }
+
+    public function test_login_is_rate_limited(): void
+    {
+        $admin = $this->admin('moderator', twoFactor: false);
+        $login = Livewire::test(Login::class);
+
+        for ($i = 0; $i < 5; $i++) {
+            $login->fillForm(['email' => $admin->email, 'password' => 'Wrong-Password-123!'])->call('authenticate');
+        }
+
+        // The sixth attempt is throttled even though the password is now correct.
+        $login->fillForm(['email' => $admin->email, 'password' => self::PASSWORD])->call('authenticate')->assertNotified();
+        $this->assertGuest('admin');
+    }
+
+    public function test_admin_without_two_factor_is_forced_to_set_it_up(): void
+    {
+        $admin = $this->admin('super_admin', twoFactor: false);
+
+        Livewire::test(Login::class)
+            ->fillForm(['email' => $admin->email, 'password' => self::PASSWORD])
+            ->call('authenticate')
+            ->assertHasNoFormErrors();
+
+        $this->assertAuthenticatedAs($admin, 'admin');
+        $setUp = Filament::getPanel('admin')->getSetUpRequiredMultiFactorAuthenticationUrl();
+
+        foreach (['/admin', '/admin/members', '/admin/reports', '/admin/settings', '/admin/admin-users', '/admin/audit-log'] as $url) {
+            $this->get($url)->assertRedirect($setUp);
+        }
+        $this->get($setUp)->assertOk();
+    }
+
+    public function test_admin_with_two_factor_must_pass_the_challenge(): void
+    {
+        $admin = $this->admin('moderator');
+
+        $login = Livewire::test(Login::class)
+            ->fillForm(['email' => $admin->email, 'password' => self::PASSWORD])
+            ->call('authenticate')
+            ->assertHasNoFormErrors();
+
+        // The password alone is not enough.
+        $this->assertGuest('admin');
+        $this->assertNull($admin->fresh()->last_login_at);
+        $this->get('/admin')->assertRedirect('/admin/login');
+
+        $login->set('data.multiFactor.app.code', '000000')->call('authenticate')->assertHasErrors(['data.multiFactor.app.code']);
+        $this->assertGuest('admin');
+
+        $code = (new Google2FA)->getCurrentOtp($admin->getAppAuthenticationSecret());
+        $login->set('data.multiFactor.app.code', $code)->call('authenticate')->assertHasNoErrors();
+
+        $this->assertAuthenticatedAs($admin, 'admin');
+        $this->assertNotNull($admin->fresh()->last_login_at);
+        $this->assertAudited('admin.login', $admin->id, $admin->id);
+        $this->assertSame(1, AuditLog::query()->where('action', 'admin.login')->count());
+        $this->get('/admin')->assertOk();
+    }
+
+    public function test_inactive_admin_cannot_sign_in_or_use_an_existing_session(): void
+    {
+        $admin = $this->admin('super_admin', attributes: ['is_active' => false]);
+
+        Livewire::test(Login::class)
+            ->fillForm(['email' => $admin->email, 'password' => self::PASSWORD])
+            ->call('authenticate')
+            ->assertHasFormErrors(['email']);
+        $this->assertGuest('admin');
+
+        $this->actingAs($admin, 'admin');
+        $this->get('/admin')->assertForbidden();
+        $this->get('/admin/members')->assertForbidden();
+        $this->assertFalse($admin->hasPermission('users.view'));
+    }
+
+    public function test_panel_requests_are_csrf_protected_and_session_is_hardened(): void
+    {
+        $middleware = Filament::getPanel('admin')->getMiddleware();
+        $this->assertContains(PreventRequestForgery::class, $middleware);
+        $this->assertContains(AuthenticateSession::class, $middleware);
+
+        $config = require config_path('session.php');
+        $this->assertTrue($config['expire_on_close']);
+        $this->assertLessThanOrEqual(30, $config['lifetime']);
+        $this->assertTrue($config['http_only']);
+        $this->assertContains($config['same_site'], ['lax', 'strict']);
+    }
+}

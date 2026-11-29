@@ -1,0 +1,299 @@
+<?php
+
+namespace App\Filament\Support;
+
+use App\Enums\ModerationStatus;
+use App\Enums\ReportStatus;
+use App\Enums\UserStatus;
+use App\Exceptions\ModerationNotAllowed;
+use App\Models\Profile;
+use App\Models\ProfilePhoto;
+use App\Models\Report;
+use App\Models\User;
+use App\Services\ModerationService;
+use Filament\Actions\Action;
+use Filament\Forms\Components\Select;
+use Filament\Forms\Components\Textarea;
+use Filament\Notifications\Notification;
+use Filament\Support\Icons\Heroicon;
+use Illuminate\Database\Eloquent\Model;
+
+/**
+ * Every moderation button in the panel is built here, so each one has the same three guarantees:
+ * it is hidden without the permission, it refuses to mount without the permission, and the handler
+ * re-checks the permission before calling ModerationService (the only place statuses change).
+ *
+ * The record may be a User, a Report (acts on the reported member and then resolves the report)
+ * or a Profile (acts on its owner).
+ */
+class ModerationActions
+{
+    public const SUSPEND_DAYS = [1 => '1 day', 3 => '3 days', 7 => '7 days', 30 => '30 days'];
+
+    public static function note(): Action
+    {
+        return static::make('note', 'Add note', ['users.note'], 'gray', Heroicon::OutlinedPencilSquare)
+            ->modalDescription('Internal note. The member is not notified.')
+            ->schema([static::reason('Note')])
+            ->action(function (Model $record, array $data): void {
+                $admin = Access::require('users.note');
+                app(ModerationService::class)->note(static::member($record), $admin, $data['reason']);
+                static::done('Note added.');
+            });
+    }
+
+    public static function warn(): Action
+    {
+        return static::make('warn', 'Warn', ['users.warn'], 'warning', Heroicon::OutlinedExclamationTriangle)
+            ->visible(fn (Model $record): bool => static::allowed($record, ['users.warn']) && static::member($record)?->status !== UserStatus::Deleted)
+            ->modalDescription('The member receives the warning and the reason.')
+            ->schema([static::reason()])
+            ->action(function (Model $record, array $data): void {
+                $admin = Access::require(...static::permissions($record, ['users.warn']));
+                $report = static::report($record);
+                app(ModerationService::class)->warn(static::member($record), $admin, $data['reason'], $report);
+                static::resolve($report, 'Member warned.');
+                static::done('Member warned.');
+            });
+    }
+
+    public static function suspend(): Action
+    {
+        return static::make('suspend', 'Suspend', ['users.suspend'], 'warning', Heroicon::OutlinedPauseCircle)
+            ->visible(fn (Model $record): bool => static::allowed($record, ['users.suspend'])
+                && ! in_array(static::member($record)?->status, [UserStatus::Banned, UserStatus::Deleted, null], true))
+            ->modalDescription('The member cannot use the bot until the suspension ends and is told why.')
+            ->schema([
+                Select::make('days')->label('Duration')->options(self::SUSPEND_DAYS)->default(7)->required()->native(false)
+                    ->in(array_keys(self::SUSPEND_DAYS)),
+                static::reason(),
+            ])
+            ->action(function (Model $record, array $data): void {
+                $admin = Access::require(...static::permissions($record, ['users.suspend']));
+                $days = (int) $data['days'];
+                abort_unless(isset(self::SUSPEND_DAYS[$days]), 422);
+                $report = static::report($record);
+                $action = app(ModerationService::class)->suspend(static::member($record), $admin, now()->addDays($days), $data['reason'], $report);
+                if ($action === null) {
+                    static::refused('This account cannot be suspended in its current state.');
+
+                    return;
+                }
+                static::resolve($report, 'Member suspended.');
+                static::done('Member suspended.');
+            });
+    }
+
+    public static function ban(): Action
+    {
+        return static::make('ban', 'Ban', ['users.ban'], 'danger', Heroicon::OutlinedNoSymbol)
+            ->visible(fn (Model $record): bool => static::allowed($record, ['users.ban'])
+                && static::member($record)?->status !== UserStatus::Banned
+                && (static::member($record)?->status !== UserStatus::Deleted || (static::member($record)?->identity_hash !== null
+                    && ! \App\Models\BannedIdentity::query()->where('identity_hash', static::member($record)->identity_hash)->exists())))
+            ->modalDescription('Permanent. The ban follows the Telegram identity, also for an account that was already deleted.')
+            ->schema([static::reason()])
+            ->action(function (Model $record, array $data): void {
+                $admin = Access::require(...static::permissions($record, ['users.ban']));
+                $report = static::report($record);
+                $action = app(ModerationService::class)->ban(static::member($record), $admin, $data['reason'], $report);
+                if ($action === null) {
+                    static::refused('This account cannot be banned in its current state.');
+
+                    return;
+                }
+                static::resolve($report, 'Member banned.');
+                static::done('Member banned.');
+            });
+    }
+
+    public static function restore(): Action
+    {
+        return static::make('restore', 'Restore', ['users.restore'], 'success', Heroicon::OutlinedArrowUturnLeft)
+            ->visible(fn (Model $record): bool => Access::can('users.restore') && (bool) static::member($record)?->isRestricted())
+            ->modalDescription('Lifts the suspension or ban and tells the member.')
+            ->schema([static::reason()])
+            ->action(function (Model $record, array $data): void {
+                $admin = Access::require('users.restore');
+                $action = app(ModerationService::class)->restore(static::member($record), $admin, $data['reason']);
+                $action === null ? static::refused('This account is not restricted.') : static::done('Member restored.');
+            });
+    }
+
+    public static function liftUnderageLock(): Action
+    {
+        return static::make('liftUnderageLock', 'Lift under-18 lock', ['users.restore'], 'warning', Heroicon::OutlinedLockOpen)
+            ->visible(fn (Model $record): bool => Access::can('users.restore') && static::member($record)?->underage_locked_at !== null
+                && static::member($record)?->status !== UserStatus::Deleted)
+            ->modalDescription('Only after the person has credibly shown they are 18 or older. Record how in the reason.')
+            ->schema([static::reason()])
+            ->action(function (Model $record, array $data): void {
+                $admin = Access::require('users.restore');
+                $action = app(ModerationService::class)->liftUnderageLock(static::member($record), $admin, $data['reason']);
+                $action === null ? static::refused('This account is not under-18 locked.') : static::done('Under-18 lock lifted.');
+            });
+    }
+
+    public static function approveProfile(): Action
+    {
+        return static::make('approveProfile', 'Approve profile', ['profiles.review'], 'success', Heroicon::OutlinedCheckCircle)
+            ->visible(fn (Model $record): bool => Access::can('profiles.review') && static::reviewable($record, ModerationStatus::Approved))
+            ->modalDescription('The profile becomes visible in discovery.')
+            ->action(function (Model $record): void {
+                $admin = Access::require('profiles.review');
+                $profile = static::profile($record);
+                abort_if($profile === null, 404);
+                try {
+                    app(ModerationService::class)->approveProfile($profile, $admin);
+                } catch (ModerationNotAllowed $e) {
+                    static::refused($e->getMessage());
+
+                    return;
+                }
+                static::done('Profile approved.');
+            });
+    }
+
+    public static function rejectProfile(): Action
+    {
+        return static::make('rejectProfile', 'Reject profile', ['profiles.review'], 'danger', Heroicon::OutlinedXCircle)
+            ->visible(fn (Model $record): bool => Access::can('profiles.review') && static::reviewable($record, ModerationStatus::Rejected))
+            ->modalDescription('The profile is hidden from discovery and the member is told why.')
+            ->schema([static::reason()])
+            ->action(function (Model $record, array $data): void {
+                $admin = Access::require('profiles.review');
+                $profile = static::profile($record);
+                abort_if($profile === null, 404);
+                app(ModerationService::class)->rejectProfile($profile, $admin, $data['reason']);
+                static::done('Profile rejected.');
+            });
+    }
+
+    public static function removePhoto(): Action
+    {
+        return static::make('removePhoto', 'Remove photo', ['profiles.review'], 'danger', Heroicon::OutlinedPhoto)
+            ->visible(fn (Model $record): bool => Access::can('profiles.review') && (static::profile($record)?->photos()->count() ?? 0) > 1)
+            ->modalDescription('The photo is deleted and the member is told why. The only photo cannot be removed — reject the profile instead.')
+            ->schema(fn (Model $record): array => [
+                Select::make('photo_id')->label('Photo')->required()->native(false)
+                    ->options(static::photoOptions($record)),
+                static::reason(),
+            ])
+            ->action(function (Model $record, array $data): void {
+                $admin = Access::require('profiles.review');
+                // Scoped to this member's profile: an id from another profile is never accepted.
+                $photo = static::profile($record)?->photos()->whereKey((int) $data['photo_id'])->first();
+                abort_if(! $photo instanceof ProfilePhoto, 404);
+                try {
+                    app(ModerationService::class)->removePhoto($photo, $admin, $data['reason']);
+                } catch (ModerationNotAllowed $e) {
+                    static::refused($e->getMessage());
+
+                    return;
+                }
+                static::done('Photo removed.');
+            });
+    }
+
+    public static function reason(string $label = 'Reason'): Textarea
+    {
+        return Textarea::make('reason')->label($label)->required()->maxLength(1000)->rows(4);
+    }
+
+    public static function member(Model $record): ?User
+    {
+        return match (true) {
+            $record instanceof User => $record,
+            $record instanceof Report => $record->reportedUser,
+            $record instanceof Profile => $record->user,
+            default => null,
+        };
+    }
+
+    public static function profile(Model $record): ?Profile
+    {
+        return $record instanceof Profile ? $record : static::member($record)?->profile;
+    }
+
+    private static function report(Model $record): ?Report
+    {
+        return $record instanceof Report ? $record : null;
+    }
+
+    /**
+     * Acting from a report also resolves it, so it needs reports.manage as well.
+     *
+     * @param  list<string>  $permissions
+     * @return list<string>
+     */
+    private static function permissions(Model $record, array $permissions): array
+    {
+        return $record instanceof Report ? [...$permissions, 'reports.manage'] : $permissions;
+    }
+
+    /** @param  list<string>  $permissions */
+    private static function allowed(Model $record, array $permissions): bool
+    {
+        // A general safety report has no reported member, so there is nobody to act on.
+        if (static::member($record) === null) {
+            return false;
+        }
+
+        if ($record instanceof Report && ! in_array($record->status, [ReportStatus::Pending, ReportStatus::InReview], true)) {
+            return false;
+        }
+
+        foreach (static::permissions($record, $permissions) as $permission) {
+            if (! Access::can($permission)) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static function reviewable(Model $record, ModerationStatus $target): bool
+    {
+        $profile = static::profile($record);
+
+        return $profile !== null && $profile->is_complete && $profile->moderation_status !== $target
+            && ($target !== ModerationStatus::Approved || $profile->photos()->exists());
+    }
+
+    /** @return array<int, string> */
+    private static function photoOptions(Model $record): array
+    {
+        return static::profile($record)?->photos()->get()
+            ->mapWithKeys(fn (ProfilePhoto $photo): array => [$photo->id => 'Photo '.($photo->position + 1)])->all() ?? [];
+    }
+
+    private static function resolve(?Report $report, string $note): void
+    {
+        if ($report !== null) {
+            app(ModerationService::class)->closeReport($report, Access::require('reports.manage'), ReportStatus::Resolved, $note);
+        }
+    }
+
+    /** @param  list<string>  $permissions */
+    private static function make(string $name, string $label, array $permissions, string $color, Heroicon $icon): Action
+    {
+        return Action::make($name)
+            ->label($label)
+            ->color($color)
+            ->icon($icon)
+            ->requiresConfirmation()
+            ->modalHeading($label)
+            ->visible(fn (Model $record): bool => static::allowed($record, $permissions))
+            ->authorize(fn (Model $record): bool => static::allowed($record, $permissions));
+    }
+
+    private static function done(string $message): void
+    {
+        Notification::make()->title($message)->success()->send();
+    }
+
+    private static function refused(string $message): void
+    {
+        Notification::make()->title($message)->warning()->send();
+    }
+}

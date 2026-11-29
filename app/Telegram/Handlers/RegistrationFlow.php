@@ -1,0 +1,663 @@
+<?php
+
+namespace App\Telegram\Handlers;
+
+use App\Enums\Gender;
+use App\Enums\InterestedIn;
+use App\Models\City;
+use App\Models\Profile;
+use App\Services\ContentFilter;
+use App\Services\GeoService;
+use App\Services\ProfileService;
+use App\Services\ReferralService;
+use App\Support\Html;
+use App\Telegram\Context;
+use App\Telegram\Keyboard;
+use App\Telegram\ProfileCard;
+use Illuminate\Support\Facades\DB;
+
+/**
+ * Guided registration, and the same field steps reused for editing a published profile
+ * (flow "edit"). Answers are written straight to the draft rows in PostgreSQL, and the current
+ * step lives in conversation_states, so nothing is lost on restart.
+ */
+class RegistrationFlow
+{
+    public const STEPS = ['language', 'consent', 'name', 'birth_date', 'gender', 'interest', 'location', 'photos', 'bio', 'preview'];
+
+    /** Steps a member may reopen from the preview. */
+    private const EDITABLE = ['name', 'birth_date', 'gender', 'interest', 'location', 'photos', 'bio'];
+
+    public function __construct(
+        private readonly ProfileService $profiles,
+        private readonly ContentFilter $filter,
+        private readonly ReferralService $referrals,
+        private readonly GeoService $geo,
+        private readonly ProfileCard $card,
+    ) {}
+
+    public function begin(Context $ctx): void
+    {
+        $ctx->setState('registration', 'language');
+        $this->prompt($ctx);
+    }
+
+    public function languageChosen(Context $ctx): void
+    {
+        $this->advance($ctx);
+    }
+
+    public function callback(Context $ctx, array $args): void
+    {
+        $action = $args[0] ?? '';
+        $arg = $args[1] ?? '';
+        $user = $ctx->user;
+
+        if ($action === 'begin' || $action === 'restart') {
+            if ($user->isMember()) {
+                return;
+            }
+            if ($action === 'restart') {
+                $this->profiles->discardDraft($user);
+            }
+            $ctx->removeButtons();
+            $this->begin($ctx);
+
+            return;
+        }
+
+        $state = $ctx->state();
+        if ($state === null || ! in_array($state->flow, ['registration', 'edit'], true)) {
+            $ctx->answer($ctx->t('errors.expired'), true);
+
+            return;
+        }
+        $step = $state->step;
+        $isRegistration = $state->flow === 'registration';
+
+        switch ($action) {
+            case 'resume':
+                $ctx->removeButtons();
+                $this->prompt($ctx);
+
+                return;
+
+            case 'back':
+                $ctx->removeButtons();
+                $this->back($ctx);
+
+                return;
+
+            case 'accept':
+                if ($isRegistration && $step === 'consent') {
+                    $this->acceptConsent($ctx);
+                }
+
+                return;
+
+            case 'underage':
+                if ($isRegistration && $step === 'consent') {
+                    $ctx->removeButtons();
+                    $this->profiles->lockUnderage($user);
+                    $ctx->send($ctx->t('registration.underage_locked'));
+                }
+
+                return;
+
+            case 'agek':
+                if ($isRegistration && $step === 'birth_date') {
+                    $ctx->removeButtons();
+                    if ($arg === 'yes' && isset($state->data['pending_birth'])) {
+                        $this->profiles->lockUnderage($user);
+                        $ctx->send($ctx->t('registration.underage_locked'));
+                    } else {
+                        $this->setData($ctx, ['pending_birth' => null]);
+                        $this->prompt($ctx);
+                    }
+                }
+
+                return;
+
+            case 'g':
+                if ($step === 'gender' && $isRegistration && ($gender = Gender::tryFrom($arg))) {
+                    $this->profiles->setGender($this->profile($ctx), $gender);
+                    $ctx->removeButtons();
+                    $this->advance($ctx);
+                }
+
+                return;
+
+            case 'i':
+                if ($step === 'interest' && ($interest = InterestedIn::tryFrom($arg))) {
+                    $this->profiles->setInterest($user->load('profile'), $interest);
+                    $ctx->removeButtons();
+                    $this->advance($ctx);
+                }
+
+                return;
+
+            case 'c':
+                if ($step === 'location' && in_array($arg, config('lovmi.countries'), true)) {
+                    $this->chooseCountry($ctx, $arg);
+                }
+
+                return;
+
+            case 'ct':
+                if ($step === 'location' && ($city = City::query()->find((int) $arg))) {
+                    $this->profiles->setCity($this->profile($ctx), $city);
+                    $ctx->removeButtons();
+                    $this->locationSaved($ctx);
+                }
+
+                return;
+
+            case 'co':
+                if ($step === 'location' && isset($state->data['country'])) {
+                    $this->setData($ctx, ['sub' => 'city_text']);
+                    $ctx->removeButtons();
+                    $ctx->send($ctx->t('registration.city_text'));
+                }
+
+                return;
+
+            case 'pd':
+                if ($step === 'photos') {
+                    if ($this->profile($ctx)->photos()->count() < 1) {
+                        $ctx->answer($ctx->t('registration.photo_required'), true);
+
+                        return;
+                    }
+                    $ctx->removeButtons();
+                    $this->advance($ctx);
+                }
+
+                return;
+
+            case 'prm':
+                if ($step === 'photos' && $isRegistration) {
+                    $profile = $this->profile($ctx);
+                    $this->profiles->removePhoto($profile, max(0, $profile->photos()->count() - 1));
+                    $ctx->removeButtons();
+                    $this->prompt($ctx);
+                }
+
+                return;
+
+            case 'bs':
+                if ($step === 'bio') {
+                    $this->profiles->setBio($this->profile($ctx), null);
+                    $ctx->removeButtons();
+                    $this->advance($ctx);
+                }
+
+                return;
+
+            case 'edit':
+                if ($isRegistration && $step === 'preview') {
+                    $ctx->removeButtons();
+                    $rows = array_map(fn (string $field) => [[$ctx->t('fields.'.$field), 'reg:go:'.$field]], self::EDITABLE);
+                    $rows[] = [[$ctx->t('buttons.back_to_preview'), 'reg:go:preview']];
+                    $ctx->send($ctx->t('registration.choose_field'), Keyboard::inline($rows));
+                }
+
+                return;
+
+            case 'go':
+                if ($isRegistration && $step === 'preview' && (in_array($arg, self::EDITABLE, true) || $arg === 'preview')) {
+                    $ctx->removeButtons();
+                    $ctx->setState('registration', $arg, $arg === 'preview' ? [] : ['return' => true]);
+                    $this->prompt($ctx);
+                }
+
+                return;
+
+            case 'publish':
+                if ($isRegistration && $step === 'preview') {
+                    $this->publish($ctx);
+                }
+
+                return;
+
+            case 'cancel':
+                if ($isRegistration) {
+                    $ctx->removeButtons();
+                    $ctx->send($ctx->t('registration.cancel_confirm'), Keyboard::inline([
+                        [[$ctx->t('buttons.yes_cancel'), 'reg:cancel_yes']],
+                        [[$ctx->t('buttons.no_continue'), 'reg:resume']],
+                    ]));
+                }
+
+                return;
+
+            case 'cancel_yes':
+                if ($isRegistration) {
+                    $ctx->removeButtons();
+                    $this->profiles->discardDraft($user);
+                    $ctx->send($ctx->t('registration.cancelled'), Keyboard::remove());
+                }
+
+                return;
+        }
+    }
+
+    public function message(Context $ctx): void
+    {
+        $state = $ctx->state();
+        $text = $ctx->text();
+        $message = $ctx->message ?? [];
+
+        switch ($state->step) {
+            case 'name':
+                if ($text === null) {
+                    $ctx->send($ctx->t('validation.text_expected'));
+
+                    return;
+                }
+                $name = preg_replace('~\s+~u', ' ', $text);
+                if ($error = $this->filter->name($name)) {
+                    $ctx->send($ctx->t('validation.'.$error, ['min' => config('lovmi.profile.name_min'), 'max' => config('lovmi.profile.name_max')]));
+
+                    return;
+                }
+                $this->profiles->setName($this->profile($ctx), $name);
+                $this->advance($ctx);
+
+                return;
+
+            case 'birth_date':
+                if ($state->flow !== 'registration') {
+                    $ctx->clearState();
+
+                    return;
+                }
+                $date = $text === null ? null : $this->profiles->parseBirthDate($text);
+                $verdict = $this->profiles->classifyBirthDate($date);
+                if ($verdict === ProfileService::BIRTH_INVALID) {
+                    $ctx->send($ctx->t('validation.birth_date'));
+
+                    return;
+                }
+                if ($verdict === ProfileService::BIRTH_UNDERAGE) {
+                    // Guard against typos before locking the account.
+                    $this->setData($ctx, ['pending_birth' => $date->toDateString()]);
+                    $ctx->send($ctx->t('registration.underage_confirm', ['date' => $date->format('d.m.Y'), 'age' => $date->age]), Keyboard::inline([
+                        [[$ctx->t('buttons.underage_yes'), 'reg:agek:yes']],
+                        [[$ctx->t('buttons.underage_no'), 'reg:agek:no']],
+                    ]));
+
+                    return;
+                }
+                $this->profiles->setBirthDate($this->profile($ctx), $date);
+                $this->advance($ctx);
+
+                return;
+
+            case 'location':
+                $this->locationMessage($ctx, $state->data);
+
+                return;
+
+            case 'photos':
+            case 'photo_add':
+            case 'photo_replace':
+                $this->photoMessage($ctx, $state->step, $state->data);
+
+                return;
+
+            case 'bio':
+                if ($text === null) {
+                    $ctx->send($ctx->t('validation.text_expected'));
+
+                    return;
+                }
+                if ($error = $this->filter->bio($text)) {
+                    $ctx->send($ctx->t('validation.'.$error, ['max' => config('lovmi.profile.bio_max')]));
+
+                    return;
+                }
+                $this->profiles->setBio($this->profile($ctx), $text);
+                $this->advance($ctx);
+
+                return;
+
+            default:
+                // Steps answered with buttons: show the question again.
+                $this->prompt($ctx, $ctx->t('validation.use_buttons'));
+        }
+    }
+
+    /** Sends the question for the current step. */
+    public function prompt(Context $ctx, ?string $prefix = null): void
+    {
+        $state = $ctx->state();
+        $step = $state->step;
+        $isRegistration = $state->flow === 'registration';
+        $back = [[$ctx->t('buttons.back'), 'reg:back']];
+        $p = fn (string $text) => ($prefix ? $prefix."\n\n" : '').$text;
+        $progress = $isRegistration && ($index = array_search($step, self::STEPS, true)) !== false && $step !== 'preview'
+            ? $ctx->t('registration.progress', ['step' => $index + 1, 'total' => count(self::STEPS) - 1])."\n"
+            : '';
+
+        switch ($step) {
+            case 'language':
+                $ctx->send($p($ctx->t('registration.language')), Keyboard::inline([
+                    [['Հայերեն', 'lang:hy'], ['Русский', 'lang:ru'], ['English', 'lang:en']],
+                ]));
+                break;
+
+            case 'consent':
+                $ctx->send($p($progress.$ctx->t('registration.consent')), Keyboard::inline([
+                    [[$ctx->t('buttons.accept'), 'reg:accept']],
+                    [[$ctx->t('buttons.read_terms'), 'info:terms'], [$ctx->t('buttons.read_privacy'), 'info:privacy']],
+                    [[$ctx->t('buttons.under_18'), 'reg:underage']],
+                    $back,
+                ]));
+                break;
+
+            case 'name':
+                $ctx->send($p($progress.$ctx->t('registration.name')), Keyboard::inline([$back]));
+                break;
+
+            case 'birth_date':
+                $ctx->send($p($progress.$ctx->t('registration.birth_date')), Keyboard::inline([$back]));
+                break;
+
+            case 'gender':
+                $ctx->send($p($progress.$ctx->t('registration.gender')), Keyboard::inline([
+                    [[$ctx->t('gender.man'), 'reg:g:man'], [$ctx->t('gender.woman'), 'reg:g:woman']],
+                    [[$ctx->t('gender.non_binary'), 'reg:g:non_binary']],
+                    $back,
+                ]));
+                break;
+
+            case 'interest':
+                $ctx->send($p($progress.$ctx->t('registration.interest')), Keyboard::inline([
+                    [[$ctx->t('interest.men'), 'reg:i:men'], [$ctx->t('interest.women'), 'reg:i:women']],
+                    [[$ctx->t('interest.everyone'), 'reg:i:everyone']],
+                    $back,
+                ]));
+                break;
+
+            case 'location':
+                $ctx->send($p($progress.$ctx->t('registration.location')), Keyboard::reply([
+                    [['text' => $ctx->t('buttons.share_location'), 'request_location' => true]],
+                    [$ctx->t('buttons.choose_city')],
+                    [$ctx->t('buttons.back')],
+                ], true));
+                break;
+
+            case 'photos':
+                $count = $this->profile($ctx)->photos()->count();
+                $rows = [];
+                if ($count >= 1) {
+                    $rows[] = [[$ctx->t('buttons.photos_done'), 'reg:pd']];
+                    if ($isRegistration) {
+                        $rows[] = [[$ctx->t('buttons.remove_last_photo'), 'reg:prm']];
+                    }
+                }
+                $rows[] = $back;
+                $ctx->send($p($progress.$ctx->t('registration.photos', ['count' => $count, 'max' => config('lovmi.profile.max_photos')])), Keyboard::inline($rows));
+                break;
+
+            case 'photo_add':
+            case 'photo_replace':
+                $ctx->send($p($ctx->t('profile.send_photo')), Keyboard::inline([$back]));
+                break;
+
+            case 'bio':
+                $ctx->send($p($progress.$ctx->t('registration.bio', ['max' => config('lovmi.profile.bio_max')])), Keyboard::inline([
+                    [[$ctx->t('buttons.skip_step'), 'reg:bs']],
+                    $back,
+                ]));
+                break;
+
+            case 'preview':
+                $this->preview($ctx);
+                break;
+        }
+    }
+
+    private function acceptConsent(Context $ctx): void
+    {
+        $user = $ctx->user;
+        $now = now();
+
+        DB::transaction(function () use ($user, $now) {
+            foreach ([
+                'terms' => config('lovmi.legal.terms_version'),
+                'privacy' => config('lovmi.legal.privacy_version'),
+                'age_18' => config('lovmi.legal.terms_version'),
+            ] as $document => $version) {
+                DB::table('legal_consents')->insertOrIgnore([
+                    'user_id' => $user->id, 'document' => $document, 'version' => $version, 'accepted_at' => $now,
+                ]);
+            }
+            $this->profiles->ensureDraft($user);
+            $this->referrals->markRegistered($user);
+        });
+
+        $ctx->removeButtons();
+        $this->advance($ctx);
+    }
+
+    private function chooseCountry(Context $ctx, string $country): void
+    {
+        $this->setData($ctx, ['country' => $country, 'sub' => 'city']);
+        $ctx->removeButtons();
+
+        $cities = City::query()->where('country_code', $country)->orderByDesc('population')->limit(40)->get();
+        if ($cities->isEmpty()) {
+            $this->setData($ctx, ['sub' => 'city_text']);
+            $ctx->send($ctx->t('registration.city_text'));
+
+            return;
+        }
+
+        $rows = $cities->map(fn (City $city) => [$city->name($ctx->locale()), 'reg:ct:'.$city->id])->chunk(2)->map->values()->map->all()->values()->all();
+        $rows[] = [[$ctx->t('buttons.other_city'), 'reg:co']];
+        $ctx->send($ctx->t('registration.choose_city'), Keyboard::inline($rows));
+    }
+
+    private function locationMessage(Context $ctx, array $data): void
+    {
+        $message = $ctx->message ?? [];
+        $text = $ctx->text();
+        $location = $message['location'] ?? null;
+
+        if (is_array($location)) {
+            // Live locations are refused: Lovmi never tracks movement.
+            if (isset($location['live_period']) || ! $this->geo->isValid($location['latitude'] ?? null, $location['longitude'] ?? null)) {
+                $ctx->send($ctx->t('validation.location'));
+
+                return;
+            }
+            $known = $this->profiles->setSharedLocation($this->profile($ctx), (float) $location['latitude'], (float) $location['longitude']);
+            if ($known) {
+                $this->locationSaved($ctx);
+            } else {
+                $this->countryPrompt($ctx, $ctx->t('registration.location_unknown_city'));
+            }
+
+            return;
+        }
+
+        if ($text === $ctx->t('buttons.back')) {
+            $this->back($ctx);
+
+            return;
+        }
+        if ($text === $ctx->t('buttons.choose_city')) {
+            $this->countryPrompt($ctx, $ctx->t('registration.choose_country'));
+
+            return;
+        }
+        if (($data['sub'] ?? null) === 'city_text' && isset($data['country']) && $text !== null) {
+            $name = preg_replace('~\s+~u', ' ', $text);
+            if (mb_strlen($name) < 2 || mb_strlen($name) > 60 || ! preg_match("~^[\p{L}\p{M}][\p{L}\p{M} .'’-]*$~u", $name)) {
+                $ctx->send($ctx->t('validation.city'));
+
+                return;
+            }
+            // Typing the name of a known city selects that city.
+            $city = City::query()->where('country_code', $data['country'])
+                ->where(fn ($q) => $q->whereRaw('lower(name_en) = ?', [mb_strtolower($name)])
+                    ->orWhereRaw('lower(name_hy) = ?', [mb_strtolower($name)])
+                    ->orWhereRaw('lower(name_ru) = ?', [mb_strtolower($name)]))->first();
+            $city ? $this->profiles->setCity($this->profile($ctx), $city)
+                  : $this->profiles->setManualCity($this->profile($ctx), $data['country'], $name);
+            $this->locationSaved($ctx);
+
+            return;
+        }
+
+        $this->prompt($ctx, $ctx->t('validation.location'));
+    }
+
+    private function countryPrompt(Context $ctx, string $text): void
+    {
+        $rows = collect(config('lovmi.countries'))->map(fn (string $code) => [$ctx->t('countries.'.$code), 'reg:c:'.$code])
+            ->chunk(2)->map->values()->map->all()->values()->all();
+        $ctx->send($text, Keyboard::inline($rows));
+    }
+
+    private function locationSaved(Context $ctx): void
+    {
+        $profile = $this->profile($ctx)->load('city');
+        $place = $profile->cityLabel($ctx->locale()) ?? $ctx->t('countries.'.$profile->country_code);
+        $keyboard = $ctx->user->isMember() ? app(MenuHandler::class)->keyboard($ctx) : Keyboard::remove();
+        $ctx->send($ctx->t('registration.location_saved', ['place' => Html::e($place)]), $keyboard);
+        $this->advance($ctx);
+    }
+
+    private function photoMessage(Context $ctx, string $step, array $data): void
+    {
+        $message = $ctx->message ?? [];
+
+        if (! isset($message['photo']) || ! is_array($message['photo'])) {
+            $ctx->send($ctx->t(isset($message['document']) || isset($message['video']) || isset($message['animation'])
+                ? 'validation.photo_as_photo' : 'validation.photo_expected'));
+
+            return;
+        }
+
+        $profile = $this->profile($ctx);
+        $result = $this->profiles->addPhoto($profile, $message['photo'], $step === 'photo_replace' ? (int) ($data['index'] ?? 0) : null);
+
+        if ($result !== 'added') {
+            $ctx->send($ctx->t('validation.photo_'.$result, ['max' => config('lovmi.profile.max_photos'), 'min' => config('lovmi.profile.photo_min_side')]));
+
+            return;
+        }
+
+        if ($step !== 'photos') {
+            $ctx->clearState();
+            app(ProfileHandler::class)->photos($ctx, $ctx->t('profile.photo_saved'));
+
+            return;
+        }
+
+        $count = $profile->photos()->count();
+        $max = (int) config('lovmi.profile.max_photos');
+        $ctx->send(
+            $ctx->t($count >= $max ? 'registration.photo_added_full' : 'registration.photo_added', ['count' => $count, 'max' => $max]),
+            Keyboard::inline([[[$ctx->t('buttons.photos_done'), 'reg:pd']]]),
+        );
+    }
+
+    private function preview(Context $ctx): void
+    {
+        $profile = $this->profile($ctx)->load(['photos', 'city']);
+        $missing = $this->profiles->missingRequirements($ctx->user);
+
+        if ($missing !== []) {
+            // Something mandatory is still missing: go to the first such step instead.
+            $step = ['name' => 'name', 'birth_date' => 'birth_date', 'gender' => 'gender', 'interest' => 'interest', 'location' => 'location', 'photos' => 'photos'][$missing[0]];
+            $ctx->setState('registration', $step, ['return' => true]);
+            $this->prompt($ctx, $ctx->t('registration.missing', ['field' => $ctx->t('fields.'.$step)]));
+
+            return;
+        }
+
+        $ctx->send($ctx->t('registration.preview_intro'));
+        $ctx->sendPhoto($this->card->mainPhoto($profile), $this->card->caption($profile, $ctx->locale()));
+        if ($profile->photos->count() > 1) {
+            $ctx->send($ctx->t('registration.preview_more_photos', ['count' => $profile->photos->count() - 1]));
+        }
+        $ctx->send($ctx->t('registration.preview_question'), Keyboard::inline([
+            [[$ctx->t('buttons.publish'), 'reg:publish']],
+            [[$ctx->t('buttons.edit_profile'), 'reg:edit']],
+            [[$ctx->t('buttons.cancel_registration'), 'reg:cancel']],
+        ]));
+    }
+
+    private function publish(Context $ctx): void
+    {
+        if (! $this->profiles->publish($ctx->user)) {
+            $ctx->answer($ctx->t('registration.publish_failed'), true);
+            $this->preview($ctx);
+
+            return;
+        }
+
+        $ctx->removeButtons();
+        $ctx->user->refresh();
+        $ctx->clearState();
+        app(MenuHandler::class)->show($ctx, $ctx->t(config('lovmi.moderation.premoderation') ? 'registration.published_premoderation' : 'registration.published'));
+    }
+
+    private function advance(Context $ctx): void
+    {
+        $state = $ctx->state();
+
+        if ($state->flow === 'edit') {
+            $ctx->clearState();
+            app(ProfileHandler::class)->show($ctx, $ctx->t('profile.saved'));
+
+            return;
+        }
+
+        $index = array_search($state->step, self::STEPS, true);
+        $next = ($state->data['return'] ?? false) ? 'preview' : self::STEPS[min($index + 1, count(self::STEPS) - 1)];
+        $ctx->setState('registration', $next);
+        $this->prompt($ctx);
+    }
+
+    private function back(Context $ctx): void
+    {
+        $state = $ctx->state();
+
+        if ($state->flow === 'edit') {
+            $ctx->clearState();
+            // Restores the main keyboard that the location step replaced.
+            app(MenuHandler::class)->show($ctx, $ctx->t('common.cancelled'));
+
+            return;
+        }
+        if ($state->data['return'] ?? false) {
+            $ctx->setState('registration', 'preview');
+            $this->prompt($ctx);
+
+            return;
+        }
+
+        $index = max(0, (int) array_search($state->step, self::STEPS, true) - 1);
+        $extra = $state->step === 'location' ? Keyboard::remove() : null;
+        if ($extra) {
+            $ctx->send($ctx->t('common.ok'), $extra);
+        }
+        $ctx->setState('registration', self::STEPS[$index]);
+        $this->prompt($ctx);
+    }
+
+    private function setData(Context $ctx, array $changes): void
+    {
+        $state = $ctx->state();
+        $ctx->setState($state->flow, $state->step, array_filter(array_merge($state->data ?? [], $changes), fn ($value) => $value !== null));
+    }
+
+    private function profile(Context $ctx): Profile
+    {
+        return $this->profiles->ensureDraft($ctx->user);
+    }
+}
