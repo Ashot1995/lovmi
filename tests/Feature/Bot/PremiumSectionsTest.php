@@ -357,4 +357,14 @@ class PremiumSectionsTest extends MonetizationTestCase
         $text = collect($this->telegramCalls('sendMessage'))->last()[1]['text'];
         $this->assertStringContainsString('Your full list of matches', $text);
     }
+
+    public function test_old_liker_card_shows_no_offer_when_no_like_is_waiting(): void
+    {
+        $this->openShop();
+        // The liker's card is stale: the like is gone (e.g. the liker deleted their account).
+        $this->tap($this->ara, 'l:like:'.$this->anna->public_id);
+
+        $this->assertNotSent('Premium: 100 Stars', $this->ara);
+        $this->assertStringNotContainsString('pm:buy', json_encode($this->telegramCalls('sendMessage')));
+    }
 }

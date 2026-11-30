@@ -422,3 +422,42 @@ The backend reviewer reported **no defects** (first clean half-pass); the bot/ad
 six passes were run. Findings per pass: 23 → 13 → 7 → 5 → 5 → 4; severity: pass 1 low (security) to low/medium
 (functional), passes 3–4 low only (timing windows and misleading texts). No critical, high or medium
 security finding was confirmed in any pass. The project must not be described as "fully reviewed".
+
+---
+
+# Round 4 — age entry, match notifications, Premium sections (2026-11-30)
+
+Scope: age (18–100, whole number) instead of a birth date; free one-time match notification with photo,
+name, age, city, description, Telegram username and profile button; "My matches" and "Who liked me"
+Premium-only (open to everyone while Premium is not on sale); translations; tests. Counter starts at 5.
+
+| Pass | Reviewers | Confirmed issues | Fixed | Counter |
+|---|---|---|---|---|
+| 1 | 2 (new features · regressions) | 8 | 8 | 5 + 8 = **13** |
+| 2 | 2 (new features · regressions) | 9 | 9 | 13 + 9 = **22** |
+| 3 | 1 (whole change) | 2 | 2 | 22 + 2 = **24** |
+| 4 | 1 (whole change) | 2 | 2 | 24 + 2 = **26** |
+| 5 | 1 (whole change) | 1 | 1 | 26 + 1 = **27** |
+
+Findings (all fixed, each with a regression test in `tests/Feature/Bot/PremiumSectionsTest.php`,
+`RegistrationTest.php` or updated tests):
+- High: with payments off, the new switches locked both sections for everyone (dead end) → Premium-only
+  sections are open to everyone while `Features::premiumOnSale()` is false; a missing switch row falls back
+  to a safe allowed mode.
+- Medium: a published member confirming an age under 18 was left as an active account without a profile
+  (renewal kept charging, matches active, wrong message) → closed like /delete with the under-18 lock in the
+  same transaction (365-day retention), keyboard removed, explicit warning and "close my account" button first.
+- Medium: free members could lose a match entirely (muted notifications, refused profile link, failed
+  delivery) and had no way to block/report/unmatch → match notifications are delivered silently when muted;
+  the notification carries Block / Report / Unmatch and "check contact again"; a free contact card re-sends
+  the hand-over (with a retry when Telegram refuses a profile link).
+- Medium: confirm button still said "birth date".
+- Low: ages up to 100 could not be chosen in preferences (default 99, two-digit parsing); offers shown for 0
+  likes/matches (list, `/likes`, old card buttons); untrue texts (Premium expiry, comparison, notification
+  toggle, privacy policy "birth date", docs); comparison not matching effective access; export lacked the
+  entered age; 000009 rollback with a 100–100 range; readiness check did not cover the new migrations; the
+  under-18 lock was written outside the deletion transaction.
+
+**The counter is 27, not 0.** Findings per pass: 8 → 9 → 2 → 2 → 1 (the last three passes found only
+user-flow edge cases and texts; no security, payment-integrity or privacy defect). Under the 5 + 1 rule,
+27 consecutive clean passes would still be needed; this round was stopped after pass 5.

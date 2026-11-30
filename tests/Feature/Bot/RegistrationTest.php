@@ -405,7 +405,7 @@ class RegistrationTest extends TestCase
         $member = User::factory()->member()->create();
         $this->tap($member, 'p:e:age');
         $this->sendText($member, '15');
-        $this->assertSent('Is that correct?', $member);
+        $this->assertSent('your account will be closed', $member);
         $this->assertSame(25, $member->profile->fresh()->age());
 
         $this->tap($member, 'reg:agek:yes');

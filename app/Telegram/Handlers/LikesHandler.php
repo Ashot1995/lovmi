@@ -129,7 +129,10 @@ class LikesHandler
             $ctx->answer($ctx->t($access === 'disabled' ? 'received.disabled' : 'received.premium_only'), true);
             $ctx->removeButtons();
             if ($access === 'count_only') {
-                app(PremiumHandler::class)->offer($ctx, $ctx->t('offer.likes', ['count' => $this->discovery->receivedLikes($user)->count()]));
+                $count = $this->discovery->receivedLikes($user)->count();
+                $count > 0
+                    ? app(PremiumHandler::class)->offer($ctx, $ctx->t('offer.likes', ['count' => $count]))
+                    : $ctx->send($ctx->t('received.empty'), Keyboard::inline([[[$ctx->t('buttons.keep_browsing'), 'menu:search']]]));
             }
 
             return;
