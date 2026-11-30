@@ -146,7 +146,7 @@ class RegistrationFunnel extends Page implements HasTable
                 TextEntry::make('ongoing')->label('Ongoing')->state(fn (): int => $this->stats()->summary()['ongoing'])
                     ->helperText(fn (): string => 'Active within the last '.RegistrationFunnelStats::abandonAfterHours().' h (Settings → Registration abandoned after).'),
                 TextEntry::make('abandoned')->label('Abandoned')->state(fn (): string => ($s = $this->stats()->summary())['abandoned'].' — '.$s['abandonment_rate'].'% abandonment')
-                    ->helperText('No activity for longer than the threshold; may still come back.'),
+                    ->helperText('No activity for longer than the threshold; may still come back until the unfinished registration is deleted after 30 days.'),
                 TextEntry::make('ended')->label('Ended')->state(fn (): string => ($s = $this->stats()->summary())['ended'].' — '.$s['ended_rate'].'%')
                     ->helperText('Cancelled, under 18 or account deleted.'),
                 TextEntry::make('history')->label('Before tracking (2026-12-01)')->columnSpan(3)

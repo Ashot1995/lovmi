@@ -111,8 +111,12 @@ class RegistrationTracker
         // earlier steps are unknown, so it is kept out of the per-step figures like the backfill.
         $source = $firstIndex !== null && $firstIndex > (int) self::index('language') ? 'backfill' : 'tracked';
 
-        return RegistrationJourney::query()->create(['user_id' => $user->id, 'source' => $source, 'started_at' => now(),
-            'last_activity_at' => now()] + $this->facts($user));
+        // The attempt directly before, if it was restarted or cancelled, is continued by this one.
+        $previous = RegistrationJourney::query()->where('user_id', $user->id)->latest('id')->first(['id', 'ended_reason']);
+        $continues = in_array($previous?->ended_reason, ['restarted', 'cancelled'], true) ? $previous->id : null;
+
+        return RegistrationJourney::query()->create(['user_id' => $user->id, 'continues_journey_id' => $continues, 'source' => $source,
+            'started_at' => now(), 'last_activity_at' => now()] + $this->facts($user));
     }
 
     private function closeVisit(RegistrationJourney $journey, string $outcome): void

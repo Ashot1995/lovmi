@@ -140,7 +140,11 @@ threshold re-classifies existing journeys. A restart ends the attempt (`ended_re
 opens a new one at the language step; the summary counts the person once (restarted attempts, and
 cancelled attempts after which the same account began again and reached the language question within
 the same filters, are left out of "started"), while the step table
-counts attempts. Rates use tracked registrations only. A registration first seen after the language
+counts attempts. The link is stored when the new attempt is created
+(`registration_journeys.continues_journey_id`, migration 2026_12_01_000002, derived for existing rows from
+stored rows only), so it survives the purge of the account row and past figures do not change. Rates use
+tracked registrations only. The abandonment threshold is at most 720 h (unfinished registrations are
+deleted after 30 days, and stay "abandoned" in the funnel). A registration first seen after the language
 step began before tracking and is stored with `source = 'backfill'` (no invented earlier steps).
 
 Backfill (in the migration, `source = 'backfill'`): completed registrations (start = account

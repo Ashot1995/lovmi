@@ -542,3 +542,19 @@ Pass 3:
 - Medium: small-cell suppression counted journey rows, so one person's restarts could lift a single-person
   cell (e.g. an under-18 end) over the threshold → suppression uses people who started.
 
+| Pass | Reviewers | Confirmed issues | Fixed | Counter |
+|---|---|---|---|---|
+| 4 | 1 (whole change) | 3 | 3 | 34 + 3 = **37** |
+
+Pass 4:
+- Medium: a restart in a later period removed the person from the earlier period's figures; and after the
+  retention purge (user_id set to NULL) a cancelled attempt counted again, changing past figures → the
+  continued attempt is linked when the new one is created (`continues_journey_id`, additive migration
+  2026_12_01_000002) and superseding applies the same filters to restarts and cancels.
+- Low: a threshold above the 30-day prune showed deleted (pruned) registrations as "ongoing" → setting
+  capped at 720 h and the effective threshold never exceeds the prune window.
+- Hardening (not counted, unconfirmed): the backfill no longer relies on `users.created_at` being set.
+- Open design points (not defects, left for the product owner): drop-off includes registrations still in
+  progress (shown separately as "ongoing"); small-cell suppression can be bypassed by differencing two
+  overlapping filters, and the language/country option lists reveal that a rare value occurred.
+

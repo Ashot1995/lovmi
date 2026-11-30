@@ -181,12 +181,14 @@ class RegistrationFunnelPageTest extends AdminTestCase
     public function test_small_cell_counts_people_not_attempts(): void
     {
         $person = User::factory()->create(['status' => 'registering']);
+        $previous = null;
         foreach (range(1, 4) as $_) {
-            RegistrationJourney::query()->create(['user_id' => $person->id, 'source' => 'tracked', 'country_code' => 'IS',
-                'started_at' => now(), 'last_activity_at' => now(), 'current_step' => 'age', 'furthest_step_index' => 4,
-                'ended_at' => now(), 'ended_reason' => 'restarted']);
+            $previous = RegistrationJourney::query()->create(['user_id' => $person->id, 'continues_journey_id' => $previous?->id,
+                'source' => 'tracked', 'country_code' => 'IS', 'started_at' => now(), 'last_activity_at' => now(),
+                'current_step' => 'age', 'furthest_step_index' => 4, 'ended_at' => now(), 'ended_reason' => 'restarted']);
         }
-        $this->journey(['user_id' => $person->id, 'country_code' => 'IS', 'ended_at' => now(), 'ended_reason' => 'underage']);
+        $this->journey(['user_id' => $person->id, 'continues_journey_id' => $previous->id, 'country_code' => 'IS',
+            'ended_at' => now(), 'ended_reason' => 'underage']);
         foreach (range(1, 6) as $_) {
             $this->journey();
         }

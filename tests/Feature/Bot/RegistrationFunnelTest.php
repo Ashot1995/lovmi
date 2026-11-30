@@ -10,6 +10,7 @@ use App\Services\AccountDeletionService;
 use App\Services\RegistrationTracker;
 use App\Services\Settings;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Schema;
 use Tests\TestCase;
 
 /** Registration funnel tracking: every question is recorded when shown, abandonment is configurable. */
@@ -380,5 +381,67 @@ class RegistrationFunnelTest extends TestCase
         $this->assertSame([1, 1], [$all['started'], $all['restarts']], 'one person overall');
         $period = (new RegistrationFunnelStats(['until' => now()->subDays(2)->toDateString()]))->summary();
         $this->assertSame([1, 1, 0], [$period['started'], $period['ended'], $period['restarts']]);
+    }
+
+    /** Regression (pass 4): a restart in a later period does not remove the person from the earlier one. */
+    public function test_restart_in_a_later_period_keeps_the_earlier_start(): void
+    {
+        $journey = $this->walk(['welcome', 'language', 'consent']);
+        $this->travel(3)->days();
+        app(RegistrationTracker::class)->ended($journey->user, 'restarted');
+        app(RegistrationTracker::class)->presented($journey->user, 'language');
+
+        $this->assertSame(1, (new RegistrationFunnelStats)->summary()['started'], 'one person overall');
+        $period = (new RegistrationFunnelStats(['until' => now()->subDays(2)->toDateString()]))->summary();
+        $this->assertSame([1, 0], [$period['started'], $period['restarts']]);
+    }
+
+    /** Regression (pass 4): purging the account (user_id set to NULL) does not change past figures. */
+    public function test_figures_do_not_change_when_the_account_row_is_purged(): void
+    {
+        $journey = $this->walk(['welcome', 'language', 'consent'], fn (User $u) => app(RegistrationTracker::class)->ended($u, 'cancelled'));
+        foreach (['welcome', 'language', 'name'] as $step) {
+            app(RegistrationTracker::class)->presented($journey->user, $step);
+        }
+        $before = (new RegistrationFunnelStats)->summary();
+        $journey->user->forceDelete();
+
+        $this->assertSame(0, RegistrationJourney::query()->whereNotNull('user_id')->count());
+        $this->assertSame($before, (new RegistrationFunnelStats)->summary());
+        $this->assertSame(1, $before['started']);
+    }
+
+    /** Regression (pass 4): a threshold above the 30-day prune cannot show pruned registrations as ongoing. */
+    public function test_pruned_registration_is_never_ongoing_whatever_the_threshold(): void
+    {
+        $this->startUntilName();
+        app(Settings::class)->set('registration.abandon_after_hours', 2160, null);
+        $this->assertSame(720, RegistrationFunnelStats::abandonAfterHours());
+        $this->travel(31)->days();
+        app(AccountDeletionService::class)->pruneAbandonedRegistrations(30);
+
+        $s = (new RegistrationFunnelStats)->summary();
+        $this->assertSame([0, 1], [$s['ongoing'], $s['abandoned']]);
+    }
+
+    /** The continuation links of existing rows are derived from stored rows only. */
+    public function test_continuation_links_are_backfilled_from_stored_rows(): void
+    {
+        $user = User::factory()->create(['status' => 'registering']);
+        $make = fn (array $a) => RegistrationJourney::query()->create($a + ['user_id' => $user->id, 'source' => 'tracked',
+            'started_at' => now(), 'last_activity_at' => now(), 'furthest_step_index' => 2]);
+        $a = $make(['ended_at' => now(), 'ended_reason' => 'cancelled']);
+        $b = $make(['ended_at' => now(), 'ended_reason' => 'deleted']);
+        $c = $make(['completed_at' => now()]);
+        $d = $make(['ended_at' => now(), 'ended_reason' => 'restarted']);
+        $e = $make([]);
+        RegistrationJourney::query()->update(['continues_journey_id' => null]);
+
+        $migration = require database_path('migrations/2026_12_01_000002_add_continues_journey_to_registration_journeys.php');
+        Schema::table('registration_journeys', fn ($t) => $t->dropConstrainedForeignId('continues_journey_id'));
+        $migration->up();
+
+        $links = RegistrationJourney::query()->orderBy('id')->pluck('continues_journey_id', 'id')->all();
+        $this->assertSame([$a->id => null, $b->id => $a->id, $c->id => null, $d->id => null, $e->id => $d->id], $links);
     }
 }

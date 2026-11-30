@@ -70,21 +70,21 @@ return new class extends Migration
         // Completed registrations (the account may since have been hidden, suspended, banned or deleted).
         DB::statement("
             INSERT INTO registration_journeys (user_id, source, locale, country_code, started_at, last_activity_at, completed_at, created_at, updated_at)
-            SELECT u.id, 'backfill', u.locale, p.country_code, u.created_at, u.registered_at, u.registered_at, ?, ?
+            SELECT u.id, 'backfill', u.locale, p.country_code, COALESCE(u.created_at, u.registered_at), u.registered_at, u.registered_at, ?, ?
             FROM users u LEFT JOIN profiles p ON p.user_id = u.id
             WHERE u.registered_at IS NOT NULL", [$now, $now]);
 
         // Unfinished registrations whose conversation state proves they started: the current step is known.
         DB::statement("
             INSERT INTO registration_journeys (user_id, source, locale, country_code, started_at, last_activity_at, current_step, created_at, updated_at)
-            SELECT u.id, 'backfill', u.locale, p.country_code, u.created_at,
-                   GREATEST(u.created_at, COALESCE(cs.updated_at, u.last_active_at, u.created_at)),
+            SELECT u.id, 'backfill', u.locale, p.country_code, COALESCE(u.created_at, cs.created_at, ?),
+                   GREATEST(COALESCE(u.created_at, cs.created_at, ?), COALESCE(cs.updated_at, u.last_active_at, u.created_at, ?)),
                    cs.step, ?, ?
             FROM users u
             LEFT JOIN profiles p ON p.user_id = u.id
             LEFT JOIN conversation_states cs ON cs.user_id = u.id
             WHERE u.status = 'registering' AND u.registered_at IS NULL AND u.underage_locked_at IS NULL
-              AND cs.flow = 'registration'", [$now, $now]);
+              AND cs.flow = 'registration'", [$now, $now, $now, $now, $now]);
         // Accounts that only saw the welcome message (no registration state) are not counted as started:
         // whether they were shown it, and when, is not recorded anywhere.
     }

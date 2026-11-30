@@ -24,9 +24,11 @@ class RegistrationFunnelStats
     /** @var array<string, int|float>|null computed once per instance */
     private ?array $summary = null;
 
+    /** Never longer than the prune window: a pruned registration must not look "ongoing". */
     public static function abandonAfterHours(): int
     {
-        return app(Settings::class)->int('registration.abandon_after_hours');
+        return min(app(Settings::class)->int('registration.abandon_after_hours'),
+            max(1, (int) config('lovmi.retention.abandoned_registration_days') * 24));
     }
 
     /** A Y-m-d filter date, or null when it is empty or malformed (crafted Livewire state must not cause a 500). */
@@ -105,14 +107,14 @@ class RegistrationFunnelStats
             return $this->summary;
         }
         $cutoff = now()->subHours(self::abandonAfterHours());
-        // A restarted attempt, or a cancelled one the same person took up again (a later attempt that reached
-        // the language question and matches the same filters), is continued in a new attempt: the person is
-        // counted once, as that one. Computed once per row as j.superseded.
-        $later = DB::table('registration_journeys as n')->selectRaw('1')->whereColumn('n.user_id', 'j.user_id')
-            ->whereColumn('n.id', '>', 'j.id')->where('n.furthest_step_index', '>=', 1);
+        // A restarted or cancelled attempt that the same person continued (a later attempt linked to it when
+        // it was created, that reached the language question and matches the same filters) is counted once,
+        // as that later attempt. The link does not depend on user_id, so purged accounts do not change past figures.
+        $later = DB::table('registration_journeys as n')->selectRaw('1')->whereColumn('n.continues_journey_id', 'j.id')
+            ->where('n.furthest_step_index', '>=', 1);
         self::whereFilters($later, $this->filters, 'n');
-        $rows = $this->journeys()->select('j.*')->selectRaw("(j.ended_reason IS NOT DISTINCT FROM 'restarted'
-            OR (j.ended_reason IS NOT DISTINCT FROM 'cancelled' AND EXISTS ({$later->toSql()}))) AS superseded", $later->getBindings());
+        $rows = $this->journeys()->select('j.*')->selectRaw("(j.ended_reason IN ('restarted', 'cancelled')
+            AND EXISTS ({$later->toSql()})) IS TRUE AS superseded", $later->getBindings());
         $notRestart = 'NOT j.superseded';
         $started = "(j.source = 'backfill' OR j.furthest_step_index >= 1) AND {$notRestart}";
         $tracked = "j.source = 'tracked' AND j.furthest_step_index >= 1 AND {$notRestart}";
