@@ -2,14 +2,20 @@
 
 namespace Tests\Feature\Bot;
 
+use App\Enums\UserStatus;
+use App\Models\AccountDeletionRequest;
 use App\Models\DatingMatch;
 use App\Models\Like;
 use App\Models\Notification;
 use App\Models\Subscription;
 use App\Models\User;
+use App\Monetization\Features;
 use App\Services\BlockService;
+use App\Services\DataExportService;
 use App\Services\DiscoveryService;
 use App\Services\LikeService;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
 
 /**
  * "My matches" and "Who liked me" are Premium sections; match notifications stay free; ages are entered
@@ -56,9 +62,11 @@ class PremiumSectionsTest extends MonetizationTestCase
         foreach (['Anna, 25', 'Yerevan', 'Loves hiking in Dilijan.', '@anna_real'] as $part) {
             $this->assertStringContainsString($part, $toAra['caption']);
         }
-        $buttons = collect($toAra['reply_markup']['inline_keyboard'])->flatten(1);
-        $this->assertCount(1, $buttons);
+        $buttons = collect($toAra['reply_markup']['inline_keyboard'])->flatten(1)->all();
+        // One link button (the Telegram profile) plus the free safety buttons: Block, Report, Unmatch.
+        $this->assertCount(1, array_filter($buttons, fn ($b) => isset($b['url'])));
         $this->assertSame('https://t.me/anna_real', $buttons[0]['url']);
+        $this->assertSame(['m:block', 'm:report', 'm:unmatch'], array_values(array_map(fn ($b) => substr($b['callback_data'], 0, strrpos($b['callback_data'], ':')), array_filter($buttons, fn ($b) => isset($b['callback_data'])))));
         $this->assertLessThanOrEqual(1024, mb_strlen(strip_tags($toAra['caption'])));
         $this->assertNotNull($this->matchNotificationTo($this->anna));
         $this->assertSame(0, Subscription::query()->count(), 'nobody is Premium');
@@ -125,17 +133,18 @@ class PremiumSectionsTest extends MonetizationTestCase
         $this->assertStringNotContainsString('m:view:', $buttons);
     }
 
-    public function test_offer_without_purchase_button_while_premium_is_not_on_sale(): void
+    public function test_sections_stay_open_to_everyone_while_premium_is_not_on_sale(): void
     {
-        $this->match();
+        // Payments off (the shipped default): no dead end, the sections work for free members.
+        $match = $this->match();
         $this->sendText($this->ara, '/matches');
-
-        $this->assertSent('Premium is not on sale yet', $this->ara);
-        $this->assertStringNotContainsString('pm:buy', json_encode(collect($this->telegramCalls('sendMessage'))->last()[1]['reply_markup']));
+        $this->assertStringContainsString('m:view:'.$match->public_id, json_encode(collect($this->telegramCalls('sendMessage'))->last()[1]['reply_markup']));
+        $this->assertNotSent('Premium: 100 Stars', $this->ara);
     }
 
     public function test_direct_callbacks_are_refused_for_free_members(): void
     {
+        $this->openShop();
         $match = $this->match();
         $before = count($this->telegramCalls('sendPhoto'));
 
@@ -229,5 +238,123 @@ class PremiumSectionsTest extends MonetizationTestCase
     {
         $member = User::factory()->member(['age_years' => 25, 'age_set_on' => now()->subYears(2)->subDay()->toDateString()])->create();
         $this->assertSame(27, $member->profile->age());
+    }
+
+    // --- review pass 1 fixes -------------------------------------------------------------------------------
+
+    public function test_muted_match_notifications_are_still_delivered_silently(): void
+    {
+        $this->openShop();
+        $this->ara->notificationPreferences()->updateOrCreate([], ['matches' => false]);
+        $this->match();
+
+        $toAra = $this->matchNotificationTo($this->ara);
+        $this->assertNotNull($toAra, 'free members must still learn about the match');
+        $this->assertTrue($toAra['disable_notification']);
+    }
+
+    public function test_no_offer_when_there_is_nothing_to_unlock(): void
+    {
+        $this->openShop();
+        $this->sendText($this->ara, '/matches');
+        $this->sendText($this->ara, '/likes');
+
+        $this->assertNotSent('Premium: 100 Stars', $this->ara);
+        $this->assertStringNotContainsString('pm:buy', json_encode($this->telegramCalls('sendMessage')));
+    }
+
+    public function test_free_contact_card_and_safety_buttons_for_a_match(): void
+    {
+        $this->openShop();
+        $match = $this->match();
+        $this->tap($this->ara, 'm:contact:'.$match->public_id);
+
+        $card = collect($this->telegramCalls('sendMessage'))->last()[1];
+        $this->assertStringContainsString('@anna_real', $card['text']);
+        $this->assertStringContainsString('m:block:'.$match->public_id, json_encode($card['reply_markup']));
+
+        $this->tap($this->ara, 'm:unmatch:'.$match->public_id);
+        $this->tap($this->ara, 'm:unmatch_yes:'.$match->public_id);
+        $this->assertSame('ended', $match->fresh()->status);
+    }
+
+    public function test_under_18_declared_while_editing_closes_the_account_cleanly(): void
+    {
+        $this->openShop();
+        $match = $this->match();
+        $this->pay($this->ara, $this->order($this->ara, 'premium_monthly'));
+
+        $this->tap($this->ara, 'p:e:age');
+        $this->sendText($this->ara, '16');
+        // Warned before confirming: the account will be closed.
+        $this->assertSent('your account will be closed', $this->ara->telegram_id);
+        $this->assertStringContainsString('close my account', json_encode(collect($this->telegramCalls('sendMessage'))->last()[1]['reply_markup']));
+        $this->tap($this->ara, 'reg:agek:yes');
+
+        $ara = $this->ara->fresh();
+        $this->assertSame(UserStatus::Deleted, $ara->status);
+        $this->assertNotNull($ara->underage_locked_at);
+        $this->assertSame('ended', $match->fresh()->status);
+        $this->assertFalse(Subscription::query()->sole()->auto_renew, 'Premium renewal stopped');
+        $this->assertSent('account has been closed', $this->ara->telegram_id);
+        $closing = collect($this->telegramCalls('sendMessage'))->last()[1];
+        $this->assertTrue($closing['reply_markup']['remove_keyboard'] ?? false, 'menu keyboard removed');
+        $this->assertSame(365, (int) round(now()->diffInDays(AccountDeletionRequest::query()->sole()->purge_after)), 'under-18 retention');
+    }
+
+    public function test_age_range_can_end_at_100(): void
+    {
+        $this->tap($this->ara, 's:age');
+        $this->sendText($this->ara, '30-100');
+
+        $this->assertSame([30, 100], [$this->ara->preferences->fresh()->min_age, $this->ara->preferences->fresh()->max_age]);
+    }
+
+    public function test_a_missing_matches_switch_never_locks_the_list(): void
+    {
+        $this->openShop();
+        DB::table('feature_flags')->where('key', 'my_matches')->delete();
+        app(Features::class)->flush();
+
+        $this->assertSame('everyone', app(Features::class)->mode('my_matches'));
+        $match = $this->match();
+        $this->sendText($this->ara, '/matches');
+        $this->assertStringContainsString('m:view:'.$match->public_id, json_encode(collect($this->telegramCalls('sendMessage'))->last()[1]['reply_markup']));
+    }
+
+    public function test_export_contains_the_entered_age(): void
+    {
+        $export = app(DataExportService::class)->export($this->ara->fresh());
+        $this->assertSame(25, $export['profile']['age_entered']);
+        $this->assertSame(now()->toDateString(), $export['profile']['age_entered_on']);
+    }
+
+    public function test_check_contact_again_survives_a_refused_profile_link(): void
+    {
+        $this->anna->update(['telegram_username' => null, 'contact_method' => 'link', 'contact_checked_at' => now()]);
+        $match = $this->match();
+        $this->fakeBotApi(['telegram.test/*/sendMessage' => Http::sequence()
+            ->push(['ok' => false, 'error_code' => 400, 'description' => 'Bad Request: BUTTON_USER_PRIVACY_RESTRICTED'], 400)
+            ->push(['ok' => true, 'result' => ['message_id' => 7]])]);
+
+        $this->tap($this->ara, 'm:contact:'.$match->public_id);
+
+        $calls = $this->telegramCalls('sendMessage');
+        $this->assertCount(2, $calls);
+        $this->assertStringNotContainsString('tg://user', json_encode($calls[1][1]));
+        $this->assertStringContainsString('m:block:'.$match->public_id, json_encode($calls[1][1]));
+    }
+
+    public function test_comparison_matches_effective_access_while_premium_is_not_on_sale(): void
+    {
+        $this->tap($this->ara, 'pm:cmp');
+        $text = collect($this->telegramCalls('sendMessage'))->last()[1]['text'];
+        $this->assertStringContainsString('Who liked you: free for everyone', $text);
+        $this->assertStringNotContainsString('Your full list of matches', $text);
+
+        $this->openShop();
+        $this->tap($this->ara, 'pm:cmp');
+        $text = collect($this->telegramCalls('sendMessage'))->last()[1]['text'];
+        $this->assertStringContainsString('Your full list of matches', $text);
     }
 }

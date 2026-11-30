@@ -137,7 +137,7 @@ class SendNotification implements ShouldQueue
         } catch (TelegramApiException $e) {
             if ($notification->type === NotificationType::MatchCreated && TelegramContact::isPrivacyRefusal($e) && ! $this->retriedWithoutLink) {
                 // The partner's privacy settings no longer allow the profile link: re-check their contact
-                // and send the hand-over again (with a username, or with the "view profile" button).
+                // and send the hand-over again (with a username, or with the "check contact again" button).
                 $this->retriedWithoutLink = true;
                 $match = $matches->findFor($user, (string) ($payload['match'] ?? ''));
                 $other = $match ? $matches->partnerFor($user, $match) : null;

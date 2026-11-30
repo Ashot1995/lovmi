@@ -3,6 +3,7 @@
 namespace App\Monetization;
 
 use App\Models\FeatureFlag;
+use App\Models\Product;
 use App\Models\User;
 use App\Services\AuditLogger;
 use Illuminate\Support\Facades\Cache;
@@ -57,10 +58,13 @@ class Features
             throw new InvalidArgumentException("Unknown feature {$key}");
         }
         $modes = Cache::remember(self::CACHE, 30, fn () => FeatureFlag::query()->pluck('mode', 'key')->all());
-        $mode = $modes[$key] ?? 'disabled';
+        $allowed = self::CATALOG[$key][0];
+        // A missing row or an unknown stored value fails safe: "disabled" where the feature has that mode,
+        // otherwise its first (least restrictive) mode, e.g. "everyone" for the matches list — never a dead end.
+        $safe = in_array('disabled', $allowed, true) ? 'disabled' : $allowed[0];
+        $mode = $modes[$key] ?? $safe;
 
-        // An unknown stored value fails safe.
-        return in_array($mode, self::CATALOG[$key][0], true) ? $mode : 'disabled';
+        return in_array($mode, $allowed, true) ? $mode : $safe;
     }
 
     public function isOn(string $key): bool
@@ -99,7 +103,7 @@ class Features
     public function premiumOnSale(): bool
     {
         return $this->mode('premium') === 'enabled' && $this->paymentsOpen()
-            && \App\Models\Product::query()->where('kind', 'subscription')->where('is_active', true)->exists();
+            && Product::query()->where('kind', 'subscription')->where('is_active', true)->exists();
     }
 
     /** Is the feature sold individually right now? */

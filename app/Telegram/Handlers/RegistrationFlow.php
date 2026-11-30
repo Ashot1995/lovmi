@@ -114,8 +114,10 @@ class RegistrationFlow
                         if ($user->isMember()) {
                             // A published member says they are under 18: the account is closed like a deletion
                             // (matches ended, likes removed, Premium renewal stopped) and the lock is kept.
+                            $locale = $ctx->locale();
                             $this->profiles->closeUnderageMember($user);
-                            $ctx->send($ctx->t('account.underage_closed'));
+                            // The account row is anonymous now: the locale was taken first, the menu keyboard goes.
+                            $ctx->tg->sendMessage($ctx->chatId, __('bot.account.underage_closed', [], $locale), Keyboard::remove());
                         } else {
                             $this->profiles->lockUnderage($user);
                             $ctx->send($ctx->t('registration.underage_locked'));
@@ -311,8 +313,10 @@ class RegistrationFlow
                 if ($verdict === ProfileService::AGE_UNDERAGE) {
                     // Guard against typos before locking the account.
                     $this->setData($ctx, ['pending_age' => $age]);
-                    $ctx->send($ctx->t('registration.underage_confirm', ['age' => $age]), Keyboard::inline([
-                        [[$ctx->t('buttons.underage_yes'), 'reg:agek:yes']],
+                    // A published member is told beforehand that confirming closes the account.
+                    $member = $ctx->user->isMember();
+                    $ctx->send($ctx->t($member ? 'account.underage_close_confirm' : 'registration.underage_confirm', ['age' => $age]), Keyboard::inline([
+                        [[$ctx->t($member ? 'buttons.underage_close_yes' : 'buttons.underage_yes'), 'reg:agek:yes']],
                         [[$ctx->t('buttons.underage_no'), 'reg:agek:no']],
                     ]));
 

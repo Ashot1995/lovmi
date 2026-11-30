@@ -44,7 +44,9 @@ class PaymentsCommand extends Command
 
         $add('APP_KEY set', filled(config('app.key')));
         $add('APP_DEBUG off', ! config('app.debug'), config('app.debug') ? 'set APP_DEBUG=false in production' : '');
-        $migrated = Schema::hasColumn('payment_orders', 'checkout_approved_at');
+        // The newest schema pieces this version relies on (age columns, Premium sections switch).
+        $migrated = Schema::hasColumn('payment_orders', 'checkout_approved_at') && Schema::hasColumn('profiles', 'age_years')
+            && DB::table('feature_flags')->where('key', 'my_matches')->exists();
         $add('Database migrations current', $migrated, $migrated ? '' : 'run php artisan migrate --force');
         try {
             Redis::connection()->ping();

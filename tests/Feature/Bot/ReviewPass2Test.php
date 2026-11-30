@@ -180,6 +180,7 @@ class ReviewPass2Test extends MonetizationTestCase
 
     public function test_premium_comparison_lists_only_switched_on_features(): void
     {
+        $this->openShop(); // the Premium-only lines apply while Premium is on sale
         $member = User::factory()->member()->create();
         $features = app(Features::class);
         $features->set('undo_skip', 'everyone', null);

@@ -8,7 +8,7 @@ return [
 
     'legal' => [
         'terms_version' => '2026-11-29',
-        'privacy_version' => '2026-11-29',
+        'privacy_version' => '2026-11-29.2', // age instead of birth date
         'purchase_terms_version' => '2026-11-29',
     ],
 

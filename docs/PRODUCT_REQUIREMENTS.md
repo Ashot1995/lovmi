@@ -63,9 +63,9 @@ flow, referral rewards, complaint categories, current like cap, premium features
 
 ### 2.3 Design decisions drawn from the research
 
-1. **18+ only, hard gate.** Explicit age confirmation plus birth date validated server-side. A
-   user who declares or enters an age under 18 is locked out and cannot simply retry. Birth date is
-   not user-editable after publishing. Limitation: age is self-reported (see PRIVACY.md).
+1. **18+ only, hard gate.** Explicit age confirmation plus an age (whole number, 18–100) validated server-side (birth date until 2026-11-29). A
+   user who declares or enters an age under 18 is locked out and cannot simply retry. The age can be
+   edited after publishing (18–100); entering an age under 18 then closes the account (see MODERATION.md). Limitation: age is self-reported (see PRIVACY.md).
 2. **(Superseded 2026-11-29: Lovmi no longer has an in-bot chat; mutual matches receive each other's Telegram contact, with consent — see ARCHITECTURE.md §6.)** Originally: matches talk through a bot-relayed chat. A Telegram @username is
    shared only when its owner explicitly confirms.
 3. **No verification badge without a real process.** There is none in this release, so no badge
@@ -77,7 +77,7 @@ flow, referral rewards, complaint categories, current like cap, premium features
 6. **Transparent moderation.** Every restriction is announced to the user with a reason and an
    appeal button. No shadow bans.
 7. **Referrals earn nothing.** They are tracked for analytics only and never affect the like limit.
-8. **Likes received are free to view.**
+8. **Likes received** ("Who liked me") are Premium since 2026-11-29 (open to everyone while Premium is not on sale).
 
 ## 3. Users and roles
 
@@ -97,7 +97,7 @@ flow, referral rewards, complaint categories, current like cap, premium features
 
 ### 4.2 Onboarding
 Welcome → language → Terms + Privacy + 18+ confirmation (versions and timestamps stored) → display
-name → birth date → gender → who to discover → location (shared or country/city) → 1–6 photos →
+name → age → gender → who to discover → location (shared or country/city) → 1–6 photos →
 optional bio (≤ 500 chars) → preview → publish. Every step can go back; state is stored in
 PostgreSQL so a restart loses nothing; `/cancel` leaves the flow; `/start` resumes it.
 
@@ -127,7 +127,7 @@ lock). Both users are notified once (notification dedupe key). Options: view pro
 contact, unmatch, block, report.
 
 ### 4.6 Received likes
-Free list of people who liked the user, one card at a time: like back (consumes one like), skip,
+List of people who liked the user (Premium since 2026-11-29; open to everyone while Premium is not on sale), one card at a time: like back (consumes one like), skip,
 block, report. Unavailable or blocked profiles are filtered out.
 
 ### 4.7 Communication

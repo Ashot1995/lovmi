@@ -343,6 +343,7 @@ class PremiumFeaturesTest extends MonetizationTestCase
 
     public function test_who_liked_me_premium_only_mode(): void
     {
+        $this->openShop(); // the paywall applies once Premium is on sale
         [$anna] = $this->women(1);
         $this->like($this->viewer, $anna);
         app(Features::class)->set('who_liked_me', 'premium', null);
@@ -361,6 +362,7 @@ class PremiumFeaturesTest extends MonetizationTestCase
 
     public function test_who_liked_me_disabled_and_premium_by_default(): void
     {
+        $this->openShop(); // the paywall applies once Premium is on sale
         [$anna] = $this->women(1);
         $this->like($this->viewer, $anna);
 

@@ -23,7 +23,7 @@ Nothing can be bought until the `payments` switch is turned on in the admin pane
 
 All numbers (allowances, ceilings, ranking bonuses, ad interval, order lifetime) are editable in
 the admin panel. The free 20-like limit can be lowered but never raised above 20 (also enforced by
-a database constraint). Premium never affects existing matches or conversations, and expiry takes
+a database constraint). Premium never deletes matches or likes (when it ends, the Premium-only lists are hidden again, data kept), and expiry takes
 effect immediately (Premium status is computed from the subscriptions table on every check).
 
 ## Price of Premium
@@ -159,7 +159,8 @@ test environment.
    telegram:webhook info` shows `pre_checkout_query` and `subscription` in allowed updates (re-run
    `php artisan telegram:webhook set --url=…` after deploying this version).
 3. **Admin panel → Monetization → Products**: check prices; activate the products you want to sell.
-4. **Feature switches**: `premium` → enabled; optionally `who_liked_me` → premium; leave
+4. **Feature switches**: `premium` → enabled (`my_matches` and `who_liked_me` are already `premium`;
+   while Premium is not on sale they stay open to everyone automatically); leave
    `emergency_stop` disabled; finally `payments` → enabled.
 5. Make one real low-value purchase (e.g. 1 Super Like) with your own account, verify it in
    Monetization → Payments, then refund it from the admin panel and verify the refund arrives.

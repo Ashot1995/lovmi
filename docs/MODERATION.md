@@ -29,7 +29,7 @@ The admin queue sorts by priority, then age.
 | Trigger | Effect |
 |---|---|
 | 5 open reports from different people (configurable, minimum 2) | profile is **held**: out of discovery until a moderator approves or rejects it; the member is told and can appeal |
-| Under-18 declaration or birth date | registration locked; a moderator can lift it ("Lift under-18 lock", `users.restore`, reason required, audited) once the person has credibly shown they are an adult |
+| Under-18 declaration or age | during registration: registration locked; a published member who enters an age under 18 (after confirming) has the account closed like /delete, with the lock kept for 365 days; a moderator can lift it ("Lift under-18 lock", `users.restore`, reason required, audited) once the person has credibly shown they are an adult |
 | Links, @handles, phone numbers in name / bio | rejected at input |
 | Message, report, appeal and update rate limits | request refused |
 

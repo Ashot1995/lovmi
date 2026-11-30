@@ -145,9 +145,17 @@ class PremiumHandler
             'limit' => app(DailyLikeAllowance::class)->limit(),
             'super' => $this->settings->int('premium.daily_super_likes'),
             'boosts' => $this->settings->int('premium.monthly_boost_credits'),
-            'who' => $ctx->t('premium.mode_'.$this->features->mode('who_liked_me')),
+            'who' => $ctx->t('premium.mode_'.$this->effectiveMode('who_liked_me')),
             'premium' => implode("\n", $this->premiumLines($ctx)),
         ]), Keyboard::inline([[[$ctx->t('buttons.back'), 'pm:main']]]));
+    }
+
+    /** A Premium-only section is open to everyone while Premium cannot be bought (Features::includedFor). */
+    private function effectiveMode(string $key): string
+    {
+        $mode = $this->features->mode($key);
+
+        return $mode === 'premium' && in_array($key, Features::PREMIUM_SECTIONS, true) && ! $this->features->premiumOnSale() ? 'everyone' : $mode;
     }
 
     /** Only what Premium actually adds with the current feature switches and allowances. */
@@ -158,8 +166,8 @@ class PremiumHandler
         $boosts = $this->settings->int('premium.monthly_boost_credits');
         $lines = [
             'unlimited' => true,
-            'who' => $f->mode('who_liked_me') === 'premium',
-            'matches' => $f->mode('my_matches') === 'premium',
+            'who' => $this->effectiveMode('who_liked_me') === 'premium',
+            'matches' => $this->effectiveMode('my_matches') === 'premium',
             'undo' => $f->mode('undo_skip') === 'premium',
             'visibility' => $f->mode('priority_visibility') === 'premium',
             'filters' => collect(Features::FILTERS)->contains(fn (string $key): bool => $f->mode($key) === 'premium'),

@@ -429,7 +429,7 @@ class SafetyAndPrivacyTest extends TestCase
         foreach (['17-30', '30-20', '25-120', 'abc', '5'] as $bad) {
             $this->sendText($this->ara, $bad);
         }
-        $this->assertSame([18, 99], [$prefs()->min_age, $prefs()->max_age]);
+        $this->assertSame([18, 100], [$prefs()->min_age, $prefs()->max_age]);
         $this->sendText($this->ara, '24-35');
         $this->assertSame([24, 35], [$prefs()->min_age, $prefs()->max_age]);
 

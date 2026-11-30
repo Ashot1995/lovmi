@@ -28,8 +28,9 @@ or AI providers.
 
 ## Age
 
-Lovmi is 18+. The gate has three layers: an explicit 18+ confirmation, a server-validated birth
-date, and a database CHECK. A member who declares or enters an age under 18 is locked out.
+Lovmi is 18+. The gate has three layers: an explicit 18+ confirmation, a server-validated age
+(a whole number 18–100; profiles created before 2026-11-29 keep a validated birth date), and database
+CHECK constraints. A member who declares or enters an age under 18 is locked out.
 **Limitation:** age is self-reported — Lovmi cannot verify it. A determined minor can lie; the
 mitigations are the "Under 18" report category (top priority) and human review.
 

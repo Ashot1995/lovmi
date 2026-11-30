@@ -101,9 +101,8 @@ class ProfileService
      */
     public function closeUnderageMember(User $user): void
     {
-        User::query()->whereKey($user->id)->update(['underage_locked_at' => now(), 'updated_at' => now()]);
-        $user->refresh();
-        app(AccountDeletionService::class)->delete($user);
+        // One transaction: the lock and the deletion succeed or fail together.
+        app(AccountDeletionService::class)->delete($user, null, underage: true);
         $this->metrics->increment('underage_rejections');
     }
 

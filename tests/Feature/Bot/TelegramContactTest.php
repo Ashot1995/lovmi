@@ -62,8 +62,10 @@ class TelegramContactTest extends TestCase
         $this->assertStringContainsString('@anna_real', $toAra['caption']);
         $this->assertStringContainsString('directly on Telegram', $toAra['caption']);
         $buttons = collect($toAra['reply_markup']['inline_keyboard'])->flatten(1)->all();
-        $this->assertCount(1, $buttons);
+        // One link button (the Telegram profile) plus the free safety buttons: Block, Report, Unmatch.
+        $this->assertCount(1, array_filter($buttons, fn ($b) => isset($b['url'])));
         $this->assertSame('https://t.me/anna_real', $buttons[0]['url']);
+        $this->assertSame(['m:block', 'm:report', 'm:unmatch'], array_values(array_map(fn ($b) => substr($b['callback_data'], 0, strrpos($b['callback_data'], ':')), array_filter($buttons, fn ($b) => isset($b['callback_data'])))));
 
         $toAnna = $this->matchNotification($this->anna);
         $this->assertStringContainsString('@ara_real', $toAnna['caption']);

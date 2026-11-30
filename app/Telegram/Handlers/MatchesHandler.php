@@ -134,8 +134,17 @@ class MatchesHandler
                 $ctx->clearState();
                 $this->contact->check($partner, true);
                 $contact = $this->contact->forMatch($partner);
-                $ctx->send($ctx->t('matches.contact_card', ['name' => $name])."\n\n".$this->contactLine($ctx, $contact),
-                    Keyboard::inline(self::safetyRows($ctx, $id, $contact['url'])));
+                $sendCard = fn (array $c) => $ctx->send($ctx->t('matches.contact_card', ['name' => $name])."\n\n".$this->contactLine($ctx, $c),
+                    Keyboard::inline(self::safetyRows($ctx, $id, $c['url'])));
+                try {
+                    $sendCard($contact);
+                } catch (TelegramApiException $e) {
+                    if (! TelegramContact::isPrivacyRefusal($e)) {
+                        throw $e;
+                    }
+                    // Telegram refuses the profile link for this person: the card goes out without it.
+                    $sendCard(['username' => $contact['username'], 'url' => str_starts_with((string) $contact['url'], 'tg://') ? null : $contact['url']]);
+                }
 
                 return;
 
@@ -234,12 +243,12 @@ class MatchesHandler
     {
         $tr = $t instanceof Context ? fn (string $k, array $r = []) => $t->t($k, $r) : $t;
 
-        return array_values(array_filter([
+        return [
             $url !== null
                 ? [['text' => $name !== null ? $tr('buttons.open_telegram_of', ['name' => $name]) : $tr('buttons.open_telegram'), 'url' => $url]]
                 : [[$tr('buttons.contact_check_again'), 'm:contact:'.$matchId]],
             [[$tr('buttons.block'), 'm:block:'.$matchId], [$tr('buttons.report'), 'm:report:'.$matchId]],
             [[$tr('buttons.unmatch'), 'm:unmatch:'.$matchId]],
-        ]));
+        ];
     }
 }

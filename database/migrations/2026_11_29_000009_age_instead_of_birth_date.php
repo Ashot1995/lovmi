@@ -43,6 +43,7 @@ return new class extends Migration
         }
         DB::table('conversation_states')->whereIn('flow', ['registration', 'edit'])->where('step', 'age')->update(['step' => 'birth_date']);
         DB::table('user_preferences')->where('max_age', '>', 99)->update(['max_age' => 99]);
+        DB::table('user_preferences')->where('min_age', '>', 99)->update(['min_age' => 99]);
         DB::statement('ALTER TABLE user_preferences DROP CONSTRAINT user_preferences_age_check');
         DB::statement('ALTER TABLE user_preferences ADD CONSTRAINT user_preferences_age_check CHECK (min_age >= 18 AND max_age <= 99 AND min_age <= max_age)');
         DB::statement('ALTER TABLE profiles DROP CONSTRAINT profiles_complete_check');

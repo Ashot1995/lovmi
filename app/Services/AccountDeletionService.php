@@ -26,14 +26,18 @@ class AccountDeletionService
 {
     public function __construct(private readonly MatchService $matches, private readonly Metrics $metrics) {}
 
-    /** @param  (callable(User): bool)|null  $stillEligible  re-evaluated on the locked row */
-    public function delete(User $user, ?callable $stillEligible = null): bool
+    /**
+     * @param  (callable(User): bool)|null  $stillEligible  re-evaluated on the locked row
+     * @param  bool  $underage  the person declared they are under 18: the lock is written in the same
+     *                          transaction (longer retention, carried over to any new account)
+     */
+    public function delete(User $user, ?callable $stillEligible = null, bool $underage = false): bool
     {
         if ($user->status === UserStatus::Deleted) {
             return false;
         }
 
-        $deleted = DB::transaction(function () use ($user, $stillEligible) {
+        $deleted = DB::transaction(function () use ($user, $stillEligible, $underage) {
             // NO KEY UPDATE: concurrent FK inserts (likes, notifications) that take KEY SHARE on this row do not wait on it.
             $user = User::query()->lock('for no key update')->findOrFail($user->id);
             // Re-checked under the lock: a second delete, or an account that became active meanwhile.
@@ -41,6 +45,9 @@ class AccountDeletionService
                 return false;
             }
             $wasRestricted = $user->isRestricted();
+            if ($underage && $user->underage_locked_at === null) {
+                $user->underage_locked_at = now();
+            }
 
             DatingMatch::query()->where('status', 'active')
                 ->where(fn ($query) => $query->where('user_low_id', $user->id)->orWhere('user_high_id', $user->id))
