@@ -15,15 +15,15 @@ is synthetic (`TesterA`, `test_user_1`, ids above 5,000,000,000).
 
 ## Latest result
 
-Run on 2026-11-29, macOS arm64, PHP 8.5.7, PostgreSQL 17.12:
+Run on 2026-12-01, macOS arm64, PHP 8.5.7, PostgreSQL 17.12, Filament 5.12.3:
 
 | | |
 |---|---|
-| Tests | **458** |
-| Passed | 458 |
+| Tests | **525** |
+| Passed | 525 |
 | Failed | 0 |
 | Skipped | 0 |
-| Assertions | 8,558 |
+| Assertions | 8,932 |
 | Duration | ~88 s |
 
 ## What is covered
