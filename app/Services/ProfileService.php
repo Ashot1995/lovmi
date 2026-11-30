@@ -90,6 +90,8 @@ class ProfileService
             // Only the lock is written: the status is left as it is (a ban committed meanwhile stays).
             User::query()->whereKey($user->id)->update(['underage_locked_at' => now(), 'updated_at' => now()]);
         });
+        // Recorded only once the lock is committed.
+        app(RegistrationTracker::class)->ended($user, 'underage');
         $user->refresh();
         $this->metrics->increment('underage_rejections');
     }
@@ -391,6 +393,7 @@ class ProfileService
         $user->refresh();
         $user->unsetRelations();
         if ($published) {
+            app(RegistrationTracker::class)->completed($user);
             $this->metrics->increment('registrations_completed');
         }
 

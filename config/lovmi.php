@@ -79,6 +79,11 @@ return [
         'default_timezone' => 'Asia/Yerevan',
     ],
 
+    // Registration funnel (admin): inactivity after which an unfinished registration counts as abandoned.
+    'registration' => [
+        'abandon_after_hours' => (int) env('LOVMI_REGISTRATION_ABANDON_AFTER_HOURS', 24),
+    ],
+
     'retention' => [
         'telegram_updates_days' => 7,
         'notifications_days' => 30,

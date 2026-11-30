@@ -11,6 +11,7 @@ use App\Services\Eligibility;
 use App\Services\GeoService;
 use App\Services\ProfileService;
 use App\Services\ReferralService;
+use App\Services\RegistrationTracker;
 use App\Support\Html;
 use App\Support\ProfileAttributes;
 use App\Telegram\Context;
@@ -60,6 +61,7 @@ class RegistrationFlow
                 return;
             }
             if ($action === 'restart') {
+                app(RegistrationTracker::class)->ended($user, 'restarted');
                 $this->profiles->discardDraft($user);
             }
             $ctx->removeButtons();
@@ -69,6 +71,9 @@ class RegistrationFlow
         }
 
         $state = $ctx->state();
+        if ($state?->flow === 'registration') {
+            app(RegistrationTracker::class)->activity($user);
+        }
         if ($state === null || ! in_array($state->flow, ['registration', 'edit'], true)) {
             $ctx->answer($ctx->t('errors.expired'), true);
 
@@ -269,6 +274,7 @@ class RegistrationFlow
             case 'cancel_yes':
                 if ($isRegistration) {
                     $ctx->removeButtons();
+                    app(RegistrationTracker::class)->ended($user, 'cancelled');
                     $this->profiles->discardDraft($user);
                     $ctx->send($ctx->t('registration.cancelled'), Keyboard::remove());
                 }
@@ -280,6 +286,9 @@ class RegistrationFlow
     public function message(Context $ctx): void
     {
         $state = $ctx->state();
+        if ($state?->flow === 'registration') {
+            app(RegistrationTracker::class)->activity($ctx->user);
+        }
         $text = $ctx->text();
         $message = $ctx->message ?? [];
 
@@ -380,6 +389,11 @@ class RegistrationFlow
         $state = $ctx->state();
         $step = $state->step;
         $isRegistration = $state->flow === 'registration';
+        if ($isRegistration && $step !== 'preview') {
+            // The funnel records when each question is shown, not only when it is answered. The preview is
+            // recorded in preview(), once it is known to be shown (missing data sends the member back instead).
+            app(RegistrationTracker::class)->presented($ctx->user, $step);
+        }
         $back = [[$ctx->t('buttons.back'), 'reg:back']];
         $p = fn (string $text) => ($prefix ? $prefix."\n\n" : '').$text;
         $progress = $isRegistration && ($index = array_search($step, self::STEPS, true)) !== false && $step !== 'preview'
@@ -638,6 +652,9 @@ class RegistrationFlow
             return;
         }
 
+        if ($ctx->state()?->flow === 'registration') {
+            app(RegistrationTracker::class)->presented($ctx->user, 'preview');
+        }
         $ctx->send($ctx->t('registration.preview_intro'));
         $ctx->sendPhoto($this->card->mainPhoto($profile), $this->card->caption($profile, $ctx->locale()));
         if ($profile->photos->count() > 1) {

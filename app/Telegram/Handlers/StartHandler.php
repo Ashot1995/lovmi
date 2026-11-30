@@ -3,6 +3,7 @@
 namespace App\Telegram\Handlers;
 
 use App\Services\ReferralService;
+use App\Services\RegistrationTracker;
 use App\Telegram\Context;
 use App\Telegram\Keyboard;
 
@@ -25,6 +26,7 @@ class StartHandler
 
         $state = $ctx->state();
         if ($state !== null && $state->flow === 'registration' && $state->step !== 'language') {
+            app(RegistrationTracker::class)->activity($ctx->user);
             $ctx->send($ctx->t('registration.resume'), Keyboard::inline([
                 [[$ctx->t('buttons.continue'), 'reg:resume']],
                 [[$ctx->t('buttons.start_over'), 'reg:restart']],
@@ -33,6 +35,7 @@ class StartHandler
             return;
         }
 
+        app(RegistrationTracker::class)->presented($ctx->user, 'welcome');
         $ctx->send($ctx->t('welcome.text'), Keyboard::inline([
             [[$ctx->t('buttons.create_profile'), 'reg:begin']],
             [[$ctx->t('buttons.how_it_works'), 'info:how']],

@@ -461,3 +461,69 @@ Findings (all fixed, each with a regression test in `tests/Feature/Bot/PremiumSe
 **The counter is 27, not 0.** Findings per pass: 8 → 9 → 2 → 2 → 1 (the last three passes found only
 user-flow edge cases and texts; no security, payment-integrity or privacy defect). Under the 5 + 1 rule,
 27 consecutive clean passes would still be needed; this round was stopped after pass 5.
+
+---
+
+# Round 5 — Registration funnel (2026-12-01)
+
+Scope: registration progress tracking (`RegistrationTracker`, migration 2026_12_01_000001 with backfill),
+admin page Records → Registration funnel, setting `registration.abandon_after_hours`, hooks in the
+registration flow, publish, under-18 lock and account deletion; tests. Counter starts at 5.
+
+Before review: no registration analytics existed (the dashboard showed only registered vs. total accounts).
+
+| Pass | Reviewers | Confirmed issues | Fixed | Counter |
+|---|---|---|---|---|
+| 0 (own verification) | — | 2 | 2 | 5 + 2 = **7** |
+| 1 | 3 (write path · statistics · access/privacy) | 13 | 13 | 7 + 13 = **20** |
+
+Pass 0 (found while testing, before the reviewers):
+- High: the list's status and date filters silently did nothing (Filament injects the table query only
+  into a closure parameter named `$query`; `$q` received a fresh builder from the container).
+- Medium: the 30-day prune of abandoned registrations ended their journeys as "deleted", so abandoned
+  registrations would have moved to "ended" after 30 days → `delete(..., endsRegistration: false)` for prunes.
+
+Pass 1:
+- Medium: a restart skips the welcome message but was counted as completing it (reached ≠ completed +
+  stopped; drop-off understated) → completion counted only among journeys shown the step; clamp removed.
+- Medium: summary buckets did not add up to "Started" (welcome-only visitors counted as ongoing/abandoned)
+  → every bucket restricted to started registrations; welcome-only shown separately.
+- Medium: backfilled history (abandoned registrations already pruned) inflated the completion rate → rates
+  computed from tracked registrations only, labelled as such.
+- Medium: analysts (dashboard.view without users.view) could not filter the aggregates (filters lived in the
+  hidden list) → date/language/country moved to a page filter form applied to figures and list.
+- Low: abandonment rate missing → abandonment and ended rates added.
+- Low: preview edits and going back were mixed into time per step → first pass only.
+- Low: a restart counted as a second "started" registration → restarted attempts counted once.
+- Low: a preview visit (furthest = preview) was recorded when missing data sent the member back → the
+  preview is recorded in `preview()` once it is really shown.
+- Low: backfilled unfinished journeys never opened a visit when resumed → a step with unknown
+  presentation time opens a visit.
+- Low: the under-18 lock closed the journey before its own transaction committed → recorded afterwards;
+  `/start` during registration did not count as activity → it does.
+- Low: a crafted malformed filter date caused a 500 → strict `Y-m-d` parsing, invalid dates ignored;
+  the summary query ran six times per render → computed once per filter set.
+
+Pass 1 was followed by a full verification (510 tests, Pint, PHPStan at the 45-report baseline after
+removing one new report, composer audit).
+
+| Pass | Reviewers | Confirmed issues | Fixed | Counter |
+|---|---|---|---|---|
+| 2 | 2 (tracking/statistics · page/regressions/docs) | 11 | 11 | 20 + 11 = **31** |
+
+Pass 2:
+- Medium: analysts could narrow the figures to one person (one day + rare country; "ended at Age" means an
+  under-18 declaration) → without `users.view`, filtered figures are hidden below 5 matching registrations.
+- Low: crafted `status`/`step` filter arrays and a non-array `funnel` state caused 500s → normalised.
+- Low: preview time came from the last showing after an edit; a same-second "back" counted a revisit as the
+  first pass → time from the journey's first visit to a step only (ordered by id), when it moved on.
+- Low: cancel and register again counted the person twice (unlike a restart) → counted once.
+- Low: a registration first seen mid-way (begun before tracking, resumed from the /delete screen) was
+  "tracked" with no earlier steps → stored as backfill, out of the step table.
+- Docs: migration comment on when `user_id` is cleared; ARCHITECTURE on which deletions end a journey;
+  this log claimed tests for the rate and query-count fixes that did not exist yet (added).
+- Not fixed here (pre-existing, admin panel wide): Filament SelectFilters elsewhere still 500 on crafted
+  array values; this page normalises its own.
+
+Each fix has a regression test in `tests/Feature/Bot/RegistrationFunnelTest.php` or
+`tests/Feature/Admin/RegistrationFunnelPageTest.php`.

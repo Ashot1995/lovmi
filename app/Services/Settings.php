@@ -26,6 +26,8 @@ class Settings
         'priority.boost_weight' => ['lovmi.monetization.priority_boost_weight', 0, 200],
         'ads.interval' => ['lovmi.monetization.ads_interval', 3, 1000],
         'orders.ttl_minutes' => ['lovmi.monetization.order_ttl_minutes', 5, 1440],
+        // Registration funnel: a registration without any activity for this long counts as abandoned.
+        'registration.abandon_after_hours' => ['lovmi.registration.abandon_after_hours', 1, 2160],
     ];
 
     public function int(string $key): int

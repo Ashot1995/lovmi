@@ -126,3 +126,25 @@ undelivered message bodies and old consent records, which the privacy policy alr
 transient). `users.contact_consent_at`, `users.contact_method` ('username' | 'link'),
 `users.contact_checked_at` were added; `legal_consents.document` allows `contact_sharing`. Matches
 and profiles were not changed. The `down()` method recreates the dropped tables (empty).
+
+## Registration funnel (migration 2026_12_01_000001, additive)
+
+| Table | Purpose | Notes |
+|---|---|---|
+| `registration_journeys` | one row per registration attempt: `source` (tracked / backfill), `locale`, `country_code`, `started_at`, `last_activity_at`, `current_step`, `current_step_presented_at`, `furthest_step_index`, `completed_at`, `ended_at`, `ended_reason` | `user_id` nullable, `ON DELETE SET NULL`; partial unique index `registration_journeys_one_open` (one open journey per account); CHECKs on `source` and `ended_reason` (cancelled, restarted, underage, deleted) |
+| `registration_step_visits` | one row each time a step's question is shown: `step`, `step_index`, `presented_at`, `left_at`, `outcome` (advanced, back, completed, ended) | cascades with its journey; index `(step, presented_at)` |
+
+No answers, names or Telegram data are stored. "Abandoned" is not stored: it is computed from
+`last_activity_at` and the setting `registration.abandon_after_hours` (default 24 h), so changing the
+threshold re-classifies existing journeys. A restart ends the attempt (`ended_reason = 'restarted'`) and
+opens a new one at the language step; the summary counts the person once (restarted attempts, and
+cancelled attempts the same account took up again, are left out of "started"), while the step table
+counts attempts. Rates use tracked registrations only. A registration first seen after the language
+step began before tracking and is stored with `source = 'backfill'` (no invented earlier steps).
+
+Backfill (in the migration, `source = 'backfill'`): completed registrations (start = account
+creation, completion = `registered_at`) and unfinished registrations that have a registration
+conversation state (their current step). Their earlier steps, when each step was shown and the time
+spent per step were never stored, so those columns stay NULL, no visits are created, and backfilled
+rows are excluded from the per-step table. Abandoned registrations already pruned before
+2026-12-01, and accounts that only saw the welcome message, cannot be recovered.

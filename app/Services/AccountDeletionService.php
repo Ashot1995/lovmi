@@ -30,8 +30,10 @@ class AccountDeletionService
      * @param  (callable(User): bool)|null  $stillEligible  re-evaluated on the locked row
      * @param  bool  $underage  the person declared they are under 18: the lock is written in the same
      *                          transaction (longer retention, carried over to any new account)
+     * @param  bool  $endsRegistration  false when the system prunes an abandoned registration: the funnel
+     *                                  keeps it as "abandoned" (the person stopped, they did not delete)
      */
-    public function delete(User $user, ?callable $stillEligible = null, bool $underage = false): bool
+    public function delete(User $user, ?callable $stillEligible = null, bool $underage = false, bool $endsRegistration = true): bool
     {
         if ($user->status === UserStatus::Deleted) {
             return false;
@@ -110,6 +112,10 @@ class AccountDeletionService
 
         if ($deleted) {
             $this->metrics->increment('accounts_deleted');
+            // A registration that was still running ends here (the funnel keeps the anonymous journey).
+            if ($endsRegistration) {
+                app(RegistrationTracker::class)->ended($user, $underage ? 'underage' : 'deleted');
+            }
             $this->stopRenewals($user);
         }
 
@@ -221,7 +227,7 @@ class AccountDeletionService
                 foreach ($users as $user) {
                     $stillAbandoned = fn (User $locked) => $locked->status === UserStatus::Registering
                         && $locked->registered_at === null && $locked->last_active_at?->lt(now()->subDays($days));
-                    $count += $this->delete($user, $stillAbandoned) ? 1 : 0;
+                    $count += $this->delete($user, $stillAbandoned, endsRegistration: false) ? 1 : 0;
                 }
             });
 

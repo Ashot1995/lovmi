@@ -124,3 +124,17 @@ like limit; suspension expiry is also applied lazily on the member's next update
 Likes: Premium likes and purchased likes are counted in separate columns, so the free 20-like
 counter and its database constraint are untouched. Lock order in `LikeService` is unchanged (pair
 advisory lock → members FOR SHARE → usage row FOR UPDATE → balance row FOR UPDATE).
+
+## Registration funnel
+
+`App\Services\RegistrationTracker` records registration progress: `presented()` from
+`StartHandler` (the welcome message) and `RegistrationFlow::prompt()` (every question, when it is
+sent, not when it is answered), `activity()` on every registration answer or button, `completed()`
+from `ProfileService::publish()`, `ended()` on cancel, restart, under-18 lock and account deletion (by the member or an admin; not when
+the system prunes an abandoned registration, which stays "abandoned").
+Members are never tracked. Tracking errors are reported and swallowed, so they never break
+registration. The admin page `Records → Registration funnel` (`App\Filament\Pages\RegistrationFunnel`,
+stats in `App\Filament\Support\RegistrationFunnelStats`) needs `dashboard.view` for the aggregates
+and `users.view` for the list of registrations. Date, language and country filters are a page form
+(available with `dashboard.view`) applied to the figures and the list. The steps come from `RegistrationFlow::STEPS`, with
+`welcome` in front.

@@ -42,6 +42,7 @@ class Settings extends Page
         'likes.daily_limit' => ['Daily like limit', 'Unique profile likes one person may send per calendar day.'],
         'discovery.skip_cooldown_days' => ['Skip cooldown (days)', 'Days before a skipped profile may be shown again.'],
         'moderation.auto_hide_reports' => ['Auto-hide after reports', 'Open reports from different people after which a profile is hidden for review.'],
+        'registration.abandon_after_hours' => ['Registration abandoned after (hours)', 'An unfinished registration with no activity for this long counts as abandoned in the Registration funnel.'],
     ];
 
     /** @var array<string, mixed>|null */
