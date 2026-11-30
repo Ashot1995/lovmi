@@ -365,8 +365,8 @@ class RegistrationFunnelTest extends TestCase
         app(RegistrationTracker::class)->presented($journey->user, 'welcome');
 
         $s = (new RegistrationFunnelStats)->summary();
-        $this->assertSame([1, 1, 1, 0], [$s['started'], $s['ended'], $s['welcome_only'], $s['restarts']]);
-
+        // The same person: counted once, as started and ended, not again as "welcome only".
+        $this->assertSame([1, 1, 0, 0], [$s['started'], $s['ended'], $s['welcome_only'], $s['restarts']]);
     }
 
     /** Regression (pass 3): a later attempt outside the filtered period does not hide the cancelled one. */
@@ -438,10 +438,45 @@ class RegistrationFunnelTest extends TestCase
         RegistrationJourney::query()->update(['continues_journey_id' => null]);
 
         $migration = require database_path('migrations/2026_12_01_000002_add_continues_journey_to_registration_journeys.php');
-        Schema::table('registration_journeys', fn ($t) => $t->dropConstrainedForeignId('continues_journey_id'));
+        Schema::table('registration_journeys', function ($t) {
+            $t->dropColumn('root_journey_id');
+            $t->dropConstrainedForeignId('continues_journey_id');
+        });
         $migration->up();
 
         $links = RegistrationJourney::query()->orderBy('id')->pluck('continues_journey_id', 'id')->all();
         $this->assertSame([$a->id => null, $b->id => $a->id, $c->id => null, $d->id => null, $e->id => $d->id], $links);
+        $roots = RegistrationJourney::query()->orderBy('id')->pluck('root_journey_id', 'id')->all();
+        $this->assertSame([$a->id => null, $b->id => $a->id, $c->id => null, $d->id => null, $e->id => $d->id], $roots);
+    }
+
+    /** Regression (pass 5): one person restarting with alternating languages counts once under a language filter. */
+    public function test_one_person_counts_once_under_a_language_filter(): void
+    {
+        $user = User::factory()->create(['status' => 'registering']);
+        $t = app(RegistrationTracker::class);
+        foreach (range(1, 9) as $i) {
+            $user->forceFill(['locale' => $i % 2 ? 'en' : 'ru'])->save();
+            $t->presented($user, 'language');
+            $t->presented($user, 'consent');
+            if ($i < 9) {
+                $t->ended($user, 'restarted');
+            }
+        }
+
+        $this->assertSame(1, (new RegistrationFunnelStats)->summary()['started']);
+        $en = (new RegistrationFunnelStats(['locale' => 'en', 'from' => today()->toDateString(), 'until' => today()->toDateString()]))->summary();
+        $this->assertSame([1, 0, 1], [$en['started'], $en['ended'], $en['ongoing']]);
+        $ru = (new RegistrationFunnelStats(['locale' => 'ru']))->summary();
+        $this->assertSame([1, 1], [$ru['started'], $ru['ended']], 'in Russian the person last restarted');
+    }
+
+    /** Regression (pass 5): the effective threshold never exceeds the prune window, even if that is shortened. */
+    public function test_threshold_follows_a_shorter_prune_window(): void
+    {
+        config(['lovmi.retention.abandoned_registration_days' => 10]);
+        app(Settings::class)->set('registration.abandon_after_hours', 720, null);
+
+        $this->assertSame(240, RegistrationFunnelStats::abandonAfterHours());
     }
 }

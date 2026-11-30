@@ -93,10 +93,11 @@ class RegistrationFunnelStats
     }
 
     /**
-     * Started = reached the first real question (language). Completed, ongoing, abandoned and ended split
-     * the started registrations exactly; people who only saw the welcome message are counted separately.
-     * Rates use tracked registrations only: abandoned registrations from before tracking were already
-     * pruned, so including the backfill would overstate completion.
+     * Counted per person: the attempts one person chains by restarting or cancelling and beginning again
+     * (root_journey_id) count once, by their latest attempt within the filters. Started = reached the first
+     * real question (language); completed, ongoing, abandoned and ended split the started people exactly.
+     * People who only saw the welcome message are counted separately. Rates use tracked registrations only:
+     * abandoned registrations from before tracking were already pruned, so the backfill would overstate them.
      *
      * @return array{started: int, completed: int, ongoing: int, abandoned: int, ended: int, welcome_only: int, restarts: int, tracked: int, backfilled: int,
      *     tracked_started: int, completion_rate: float, abandonment_rate: float, ended_rate: float}
@@ -107,39 +108,37 @@ class RegistrationFunnelStats
             return $this->summary;
         }
         $cutoff = now()->subHours(self::abandonAfterHours());
-        // A restarted or cancelled attempt that the same person continued (a later attempt linked to it when
-        // it was created, that reached the language question and matches the same filters) is counted once,
-        // as that later attempt. The link does not depend on user_id, so purged accounts do not change past figures.
-        $later = DB::table('registration_journeys as n')->selectRaw('1')->whereColumn('n.continues_journey_id', 'j.id')
-            ->where('n.furthest_step_index', '>=', 1);
-        self::whereFilters($later, $this->filters, 'n');
-        $rows = $this->journeys()->select('j.*')->selectRaw("(j.ended_reason IN ('restarted', 'cancelled')
-            AND EXISTS ({$later->toSql()})) IS TRUE AS superseded", $later->getBindings());
-        $notRestart = 'NOT j.superseded';
-        $started = "(j.source = 'backfill' OR j.furthest_step_index >= 1) AND {$notRestart}";
-        $tracked = "j.source = 'tracked' AND j.furthest_step_index >= 1 AND {$notRestart}";
-        $open = 'j.completed_at IS NULL AND j.ended_at IS NULL';
-        $row = DB::query()->fromSub($rows, 'j')->selectRaw("
-            COUNT(*) FILTER (WHERE {$started}) AS started,
-            COUNT(*) FILTER (WHERE {$started} AND j.completed_at IS NOT NULL) AS completed,
-            COUNT(*) FILTER (WHERE {$started} AND {$open} AND j.last_activity_at >= ?) AS ongoing,
-            COUNT(*) FILTER (WHERE {$started} AND {$open} AND j.last_activity_at < ?) AS abandoned,
-            COUNT(*) FILTER (WHERE {$started} AND j.completed_at IS NULL AND j.ended_at IS NOT NULL) AS ended,
-            COUNT(*) FILTER (WHERE j.source = 'tracked' AND j.furthest_step_index = 0 AND {$notRestart}) AS welcome_only,
-            COUNT(*) FILTER (WHERE j.source = 'tracked') AS tracked,
-            COUNT(*) FILTER (WHERE NOT ({$notRestart})) AS restarts,
-            COUNT(*) FILTER (WHERE j.source = 'backfill') AS backfilled,
-            COUNT(*) FILTER (WHERE {$tracked}) AS t_started,
-            COUNT(*) FILTER (WHERE {$tracked} AND j.completed_at IS NOT NULL) AS t_completed,
-            COUNT(*) FILTER (WHERE {$tracked} AND {$open} AND j.last_activity_at < ?) AS t_abandoned,
-            COUNT(*) FILTER (WHERE {$tracked} AND j.completed_at IS NULL AND j.ended_at IS NOT NULL) AS t_ended", [$cutoff, $cutoff, $cutoff])->first();
+        $filtered = $this->journeys()->select('j.*')->selectRaw('COALESCE(j.root_journey_id, j.id) AS person');
+        $open = 'completed_at IS NULL AND ended_at IS NULL';
+        $row = DB::selectOne("
+            WITH f AS ({$filtered->toSql()}),
+                 s AS (SELECT * FROM f WHERE source = 'backfill' OR furthest_step_index >= 1),
+                 p AS (SELECT DISTINCT ON (person) * FROM s ORDER BY person, id DESC),
+                 t AS (SELECT * FROM p WHERE source = 'tracked')
+            SELECT
+                (SELECT COUNT(*) FROM p) AS started,
+                (SELECT COUNT(*) FROM p WHERE completed_at IS NOT NULL) AS completed,
+                (SELECT COUNT(*) FROM p WHERE {$open} AND last_activity_at >= ?) AS ongoing,
+                (SELECT COUNT(*) FROM p WHERE {$open} AND last_activity_at < ?) AS abandoned,
+                (SELECT COUNT(*) FROM p WHERE completed_at IS NULL AND ended_at IS NOT NULL) AS ended,
+                (SELECT COUNT(DISTINCT person) FROM f WHERE source = 'tracked' AND furthest_step_index = 0
+                    AND person NOT IN (SELECT person FROM s)) AS welcome_only,
+                (SELECT COUNT(*) FROM s) - (SELECT COUNT(*) FROM p) AS restarts,
+                (SELECT COUNT(*) FROM f WHERE source = 'tracked') AS tracked,
+                (SELECT COUNT(*) FROM f WHERE source = 'backfill') AS backfilled,
+                (SELECT COUNT(*) FROM t) AS t_started,
+                (SELECT COUNT(*) FROM t WHERE completed_at IS NOT NULL) AS t_completed,
+                (SELECT COUNT(*) FROM t WHERE {$open} AND last_activity_at < ?) AS t_abandoned,
+                (SELECT COUNT(*) FROM t WHERE completed_at IS NULL AND ended_at IS NOT NULL) AS t_ended",
+            [...$filtered->getBindings(), $cutoff, $cutoff, $cutoff]);
         $ts = (int) $row->t_started;
         $rate = fn (int $n): float => $ts > 0 ? round(100 * $n / $ts, 1) : 0.0;
 
         return $this->summary = [
             'started' => (int) $row->started, 'completed' => (int) $row->completed, 'ongoing' => (int) $row->ongoing,
-            'abandoned' => (int) $row->abandoned, 'ended' => (int) $row->ended, 'welcome_only' => (int) $row->welcome_only, 'restarts' => (int) $row->restarts,
-            'tracked' => (int) $row->tracked, 'backfilled' => (int) $row->backfilled, 'tracked_started' => $ts,
+            'abandoned' => (int) $row->abandoned, 'ended' => (int) $row->ended, 'welcome_only' => (int) $row->welcome_only,
+            'restarts' => (int) $row->restarts, 'tracked' => (int) $row->tracked, 'backfilled' => (int) $row->backfilled,
+            'tracked_started' => $ts,
             'completion_rate' => $rate((int) $row->t_completed),
             'abandonment_rate' => $rate((int) $row->t_abandoned),
             'ended_rate' => $rate((int) $row->t_ended),

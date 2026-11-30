@@ -112,10 +112,11 @@ class RegistrationTracker
         $source = $firstIndex !== null && $firstIndex > (int) self::index('language') ? 'backfill' : 'tracked';
 
         // The attempt directly before, if it was restarted or cancelled, is continued by this one.
-        $previous = RegistrationJourney::query()->where('user_id', $user->id)->latest('id')->first(['id', 'ended_reason']);
-        $continues = in_array($previous?->ended_reason, ['restarted', 'cancelled'], true) ? $previous->id : null;
+        $previous = RegistrationJourney::query()->where('user_id', $user->id)->latest('id')->first(['id', 'root_journey_id', 'ended_reason']);
+        $continues = in_array($previous?->ended_reason, ['restarted', 'cancelled'], true) ? $previous : null;
 
-        return RegistrationJourney::query()->create(['user_id' => $user->id, 'continues_journey_id' => $continues, 'source' => $source,
+        return RegistrationJourney::query()->create(['user_id' => $user->id, 'continues_journey_id' => $continues?->id,
+            'root_journey_id' => $continues ? ($continues->root_journey_id ?? $continues->id) : null, 'source' => $source,
             'started_at' => now(), 'last_activity_at' => now()] + $this->facts($user));
     }
 

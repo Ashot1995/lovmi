@@ -140,7 +140,8 @@ class RegistrationFunnel extends Page implements HasTable
             Section::make('Summary')->visible(fn (): bool => ! $this->suppressed())->columns(4)->schema([
                 TextEntry::make('started')->label('Started registration')->state(fn (): int => $this->stats()->summary()['started'])
                     ->helperText(fn (): string => 'Reached the first question (language). Not counted: '.$this->stats()->summary()['welcome_only']
-                        .' who only saw the welcome message, and attempts the same person restarted, or cancelled and then began again.'),
+                        .' who only saw the welcome message. Each person counts once, by their latest attempt '
+                        .'(restarting, or cancelling and beginning again, starts a new attempt).'),
                 TextEntry::make('completed')->label('Completed')->state(fn (): string => ($s = $this->stats()->summary())['completed'].' — '.$s['completion_rate'].'% conversion')
                     ->helperText('Conversion, abandonment and ended rates are of tracked registrations only.'),
                 TextEntry::make('ongoing')->label('Ongoing')->state(fn (): int => $this->stats()->summary()['ongoing'])
@@ -148,7 +149,7 @@ class RegistrationFunnel extends Page implements HasTable
                 TextEntry::make('abandoned')->label('Abandoned')->state(fn (): string => ($s = $this->stats()->summary())['abandoned'].' — '.$s['abandonment_rate'].'% abandonment')
                     ->helperText('No activity for longer than the threshold; may still come back until the unfinished registration is deleted after 30 days.'),
                 TextEntry::make('ended')->label('Ended')->state(fn (): string => ($s = $this->stats()->summary())['ended'].' — '.$s['ended_rate'].'%')
-                    ->helperText('Cancelled, under 18 or account deleted.'),
+                    ->helperText('Cancelled, under 18 or account deleted; or restarted when the new attempt falls outside the filters.'),
                 TextEntry::make('history')->label('Before tracking (2026-12-01)')->columnSpan(3)
                     ->state(fn (): string => $this->stats()->summary()['backfilled'].' registrations recovered from existing data')
                     ->helperText('Only what was stored is used: start and completion times, and the current step of unfinished ones. '

@@ -13,6 +13,7 @@ use Illuminate\Support\Carbon;
  * @property int $id
  * @property int|null $user_id
  * @property int|null $continues_journey_id the restarted or cancelled attempt this one continues
+ * @property int|null $root_journey_id the first attempt of that chain (NULL on the first attempt)
  * @property string $source
  * @property string|null $locale
  * @property string|null $country_code

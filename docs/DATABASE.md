@@ -137,15 +137,15 @@ and profiles were not changed. The `down()` method recreates the dropped tables 
 No answers, names or Telegram data are stored. "Abandoned" is not stored: it is computed from
 `last_activity_at` and the setting `registration.abandon_after_hours` (default 24 h), so changing the
 threshold re-classifies existing journeys. A restart ends the attempt (`ended_reason = 'restarted'`) and
-opens a new one at the language step; the summary counts the person once (restarted attempts, and
-cancelled attempts after which the same account began again and reached the language question within
-the same filters, are left out of "started"), while the step table
-counts attempts. The link is stored when the new attempt is created
-(`registration_journeys.continues_journey_id`, migration 2026_12_01_000002, derived for existing rows from
-stored rows only), so it survives the purge of the account row and past figures do not change. Rates use
-tracked registrations only. The abandonment threshold is at most 720 h (unfinished registrations are
-deleted after 30 days, and stay "abandoned" in the funnel). A registration first seen after the language
-step began before tracking and is stored with `source = 'backfill'` (no invented earlier steps).
+opens a new one at the language step; cancelling and beginning again also starts a new attempt. Each new
+attempt records the attempt it continues (`continues_journey_id`) and the first attempt of the chain
+(`root_journey_id`), when it is created (migration 2026_12_01_000002; existing rows derived from stored rows
+only). The summary counts each person (chain) once, by their latest attempt within the filters; the links do
+not depend on `user_id`, so purging the account row does not change past figures. The step table counts
+attempts. Rates use tracked registrations only. A registration first seen after the language step began
+before tracking and is stored with `source = 'backfill'` (no invented earlier steps). The abandonment
+threshold is at most 720 h and never longer than the 30-day prune of unfinished registrations (pruned ones
+stay "abandoned").
 
 Backfill (in the migration, `source = 'backfill'`): completed registrations (start = account
 creation, completion = `registered_at`) and unfinished registrations that have a registration

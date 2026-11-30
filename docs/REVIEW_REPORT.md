@@ -558,3 +558,23 @@ Pass 4:
   progress (shown separately as "ongoing"); small-cell suppression can be bypassed by differencing two
   overlapping filters, and the language/country option lists reveal that a rare value occurred.
 
+| Pass | Reviewers | Confirmed issues | Fixed | Counter |
+|---|---|---|---|---|
+| 5 | 1 (whole change, focus on pass 4 changes) | 2 | 2 | 37 + 2 = **39** |
+
+Pass 5:
+- Low (counts/privacy): under a language or country filter, one person restarting with alternating
+  languages counted once per matching attempt, which could also lift a single-person cell over the
+  small-cell threshold → each attempt stores the first attempt of its chain (`root_journey_id`, added to the
+  still-unpushed migration 000002); the summary counts each person once, by the latest attempt within the
+  filters.
+- Low (label): "Ended" help text did not mention restarts whose continuation is outside the filters.
+- Test gap closed: the cap of the effective threshold by a shorter prune window is now tested.
+
+**The counter is 39, not 0.** Findings per pass: 2 (own verification) → 13 → 11 → 3 → 3 → 2. Passes 3–5
+found counting edge cases (restarts/cancels across filters, purge), a threshold cap and, through the
+verification, Filament security advisories (fixed by updating Filament); no access-control hole for the
+member list was found in any pass. Under the 5 + 1 rule, 39 consecutive clean passes would still be needed;
+this round was stopped after pass 5, as Round 4 was. Open design points for the product owner are listed
+under pass 4.
+

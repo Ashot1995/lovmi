@@ -182,12 +182,14 @@ class RegistrationFunnelPageTest extends AdminTestCase
     {
         $person = User::factory()->create(['status' => 'registering']);
         $previous = null;
+        $root = null;
         foreach (range(1, 4) as $_) {
             $previous = RegistrationJourney::query()->create(['user_id' => $person->id, 'continues_journey_id' => $previous?->id,
-                'source' => 'tracked', 'country_code' => 'IS', 'started_at' => now(), 'last_activity_at' => now(),
+                'root_journey_id' => $root, 'source' => 'tracked', 'country_code' => 'IS', 'started_at' => now(), 'last_activity_at' => now(),
                 'current_step' => 'age', 'furthest_step_index' => 4, 'ended_at' => now(), 'ended_reason' => 'restarted']);
+            $root ??= $previous->id;
         }
-        $this->journey(['user_id' => $person->id, 'continues_journey_id' => $previous->id, 'country_code' => 'IS',
+        $this->journey(['user_id' => $person->id, 'continues_journey_id' => $previous->id, 'root_journey_id' => $root, 'country_code' => 'IS',
             'ended_at' => now(), 'ended_reason' => 'underage']);
         foreach (range(1, 6) as $_) {
             $this->journey();
