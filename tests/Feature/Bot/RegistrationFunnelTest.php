@@ -356,4 +356,29 @@ class RegistrationFunnelTest extends TestCase
 
         $this->assertSame('underage', RegistrationJourney::query()->sole()->ended_reason);
     }
+
+    /** Regression (pass 3): cancelling and later only seeing the welcome again keeps the cancelled start. */
+    public function test_cancel_then_welcome_only_keeps_the_cancelled_start(): void
+    {
+        $journey = $this->walk(['welcome', 'language', 'consent', 'name'], fn (User $u) => app(RegistrationTracker::class)->ended($u, 'cancelled'));
+        app(RegistrationTracker::class)->presented($journey->user, 'welcome');
+
+        $s = (new RegistrationFunnelStats)->summary();
+        $this->assertSame([1, 1, 1, 0], [$s['started'], $s['ended'], $s['welcome_only'], $s['restarts']]);
+
+    }
+
+    /** Regression (pass 3): a later attempt outside the filtered period does not hide the cancelled one. */
+    public function test_cancelled_attempt_is_kept_when_the_later_attempt_is_outside_the_filters(): void
+    {
+        $journey = $this->walk(['welcome', 'language', 'consent'], fn (User $u) => app(RegistrationTracker::class)->ended($u, 'cancelled'));
+        $this->travel(3)->days();
+        app(RegistrationTracker::class)->presented($journey->user, 'welcome');
+        app(RegistrationTracker::class)->presented($journey->user, 'language');
+
+        $all = (new RegistrationFunnelStats)->summary();
+        $this->assertSame([1, 1], [$all['started'], $all['restarts']], 'one person overall');
+        $period = (new RegistrationFunnelStats(['until' => now()->subDays(2)->toDateString()]))->summary();
+        $this->assertSame([1, 1, 0], [$period['started'], $period['ended'], $period['restarts']]);
+    }
 }

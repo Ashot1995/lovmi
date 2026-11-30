@@ -105,15 +105,19 @@ class RegistrationFunnelStats
             return $this->summary;
         }
         $cutoff = now()->subHours(self::abandonAfterHours());
-        // A restarted attempt, or a cancelled one the same person later took up again, is continued in a new
-        // attempt: the person is counted once, as that one.
-        // (NULL-safe: open journeys have no ended_reason.)
-        $notRestart = "NOT (j.ended_reason IS NOT DISTINCT FROM 'restarted' OR (j.ended_reason IS NOT DISTINCT FROM 'cancelled' AND EXISTS (
-            SELECT 1 FROM registration_journeys n WHERE n.user_id = j.user_id AND n.id > j.id)))";
+        // A restarted attempt, or a cancelled one the same person took up again (a later attempt that reached
+        // the language question and matches the same filters), is continued in a new attempt: the person is
+        // counted once, as that one. Computed once per row as j.superseded.
+        $later = DB::table('registration_journeys as n')->selectRaw('1')->whereColumn('n.user_id', 'j.user_id')
+            ->whereColumn('n.id', '>', 'j.id')->where('n.furthest_step_index', '>=', 1);
+        self::whereFilters($later, $this->filters, 'n');
+        $rows = $this->journeys()->select('j.*')->selectRaw("(j.ended_reason IS NOT DISTINCT FROM 'restarted'
+            OR (j.ended_reason IS NOT DISTINCT FROM 'cancelled' AND EXISTS ({$later->toSql()}))) AS superseded", $later->getBindings());
+        $notRestart = 'NOT j.superseded';
         $started = "(j.source = 'backfill' OR j.furthest_step_index >= 1) AND {$notRestart}";
         $tracked = "j.source = 'tracked' AND j.furthest_step_index >= 1 AND {$notRestart}";
         $open = 'j.completed_at IS NULL AND j.ended_at IS NULL';
-        $row = $this->journeys()->selectRaw("
+        $row = DB::query()->fromSub($rows, 'j')->selectRaw("
             COUNT(*) FILTER (WHERE {$started}) AS started,
             COUNT(*) FILTER (WHERE {$started} AND j.completed_at IS NOT NULL) AS completed,
             COUNT(*) FILTER (WHERE {$started} AND {$open} AND j.last_activity_at >= ?) AS ongoing,

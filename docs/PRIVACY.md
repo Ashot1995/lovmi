@@ -44,7 +44,7 @@ mitigations are the "Under 18" report category (top priority) and human review.
 | Notifications outbox | 30 days |
 | Skips | until account deletion |
 | Unfinished registrations | deleted after 30 days without activity |
-| Registration funnel records (`registration_journeys`, `registration_step_visits`: language, country, timestamps, step reached; no answers) | kept as anonymous statistics; the link to the account is removed when the account row is purged. Admins without member access see no filtered figures for fewer than 5 matching registrations |
+| Registration funnel records (`registration_journeys`, `registration_step_visits`: language, country, timestamps, step reached; no answers) | kept as anonymous statistics; the link to the account is removed when the account row is purged. Admins without member access see no filtered figures when fewer than 5 people started registration within the filters |
 | Daily like counters (keyed by identity hash) | 90 days |
 | Audit log | 365 days |
 | After deletion: anonymous account row, identity hash, reports about the account, moderation history, blocks other members placed on it | 90 days (365 days if the person declared they were under 18), then all of it is deleted |

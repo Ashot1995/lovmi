@@ -527,3 +527,18 @@ Pass 2:
 
 Each fix has a regression test in `tests/Feature/Bot/RegistrationFunnelTest.php` or
 `tests/Feature/Admin/RegistrationFunnelPageTest.php`.
+
+| Pass | Reviewers | Confirmed issues | Fixed | Counter |
+|---|---|---|---|---|
+| 3 | 1 (whole change) + verification | 3 | 3 | 31 + 3 = **34** |
+
+Pass 3:
+- High (found by the verification, not by the change): `composer audit` reported 13 advisories published
+  2026-11-28 for Filament < 5.12.1 (among them a mounted-action authorization bypass) → Filament updated to
+  5.12.3 in a separate commit; full suite passes.
+- Medium: a cancelled attempt vanished from "started" and "ended" when the person later only saw the welcome
+  message again (or began again outside the filtered period) → only a later attempt that reached the
+  language question within the same filters supersedes it.
+- Medium: small-cell suppression counted journey rows, so one person's restarts could lift a single-person
+  cell (e.g. an under-18 end) over the threshold → suppression uses people who started.
+

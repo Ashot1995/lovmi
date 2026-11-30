@@ -138,7 +138,8 @@ No answers, names or Telegram data are stored. "Abandoned" is not stored: it is 
 `last_activity_at` and the setting `registration.abandon_after_hours` (default 24 h), so changing the
 threshold re-classifies existing journeys. A restart ends the attempt (`ended_reason = 'restarted'`) and
 opens a new one at the language step; the summary counts the person once (restarted attempts, and
-cancelled attempts the same account took up again, are left out of "started"), while the step table
+cancelled attempts after which the same account began again and reached the language question within
+the same filters, are left out of "started"), while the step table
 counts attempts. Rates use tracked registrations only. A registration first seen after the language
 step began before tracking and is stored with `source = 'backfill'` (no invented earlier steps).
 

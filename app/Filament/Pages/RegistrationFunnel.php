@@ -127,7 +127,8 @@ class RegistrationFunnel extends Page implements HasTable
         }
         $filters = array_filter(is_array($this->funnel) ? $this->funnel : [], fn ($v) => is_string($v) && $v !== '');
 
-        return $filters !== [] && $this->stats()->journeys()->count() < self::MIN_CELL;
+        // People, not attempts: restarts or cancelled-and-resumed attempts of one person must not pad the count.
+        return $filters !== [] && $this->stats()->summary()['started'] < self::MIN_CELL;
     }
 
     public function content(Schema $schema): Schema
@@ -135,11 +136,11 @@ class RegistrationFunnel extends Page implements HasTable
         return $schema->components([
             Section::make('Filters')->schema([EmbeddedSchema::make('filtersForm')]),
             Section::make('Too few registrations')->visible(fn (): bool => $this->suppressed())
-                ->description('Fewer than '.self::MIN_CELL.' registrations match these filters. Widen the filters to see the figures.'),
+                ->description('Fewer than '.self::MIN_CELL.' people started registration within these filters. Widen the filters to see the figures.'),
             Section::make('Summary')->visible(fn (): bool => ! $this->suppressed())->columns(4)->schema([
                 TextEntry::make('started')->label('Started registration')->state(fn (): int => $this->stats()->summary()['started'])
                     ->helperText(fn (): string => 'Reached the first question (language). Not counted: '.$this->stats()->summary()['welcome_only']
-                        .' who only saw the welcome message, and attempts the same person restarted or cancelled and then took up again.'),
+                        .' who only saw the welcome message, and attempts the same person restarted, or cancelled and then began again.'),
                 TextEntry::make('completed')->label('Completed')->state(fn (): string => ($s = $this->stats()->summary())['completed'].' — '.$s['completion_rate'].'% conversion')
                     ->helperText('Conversion, abandonment and ended rates are of tracked registrations only.'),
                 TextEntry::make('ongoing')->label('Ongoing')->state(fn (): int => $this->stats()->summary()['ongoing'])
