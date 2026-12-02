@@ -292,6 +292,7 @@ return [
         'photo_saved' => '✅ Photo saved.',
         'photo_caption' => 'Photo :n of :total',
         'photo_caption_main' => 'Photo :n of :total · ⭐ main photo',
+        'photo_caption_hidden' => 'Photo :n of :total · 🙈 not shown to others',
         'photos_summary' => 'You have :count of :max photos.',
         'status_resubmitted' => '⏳ Your changes are waiting for a moderator. Your profile is shown again once they are approved.',
         'no_photos' => 'Your profile has no photo yet, so others see a default picture. Profiles with photos get many more likes.',

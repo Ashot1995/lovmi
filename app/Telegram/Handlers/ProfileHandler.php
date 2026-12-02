@@ -124,7 +124,12 @@ class ProfileHandler
 
             $ctx->sendPhoto(
                 $photo->telegram_file_id,
-                $ctx->t($index === 0 ? 'profile.photo_caption_main' : 'profile.photo_caption', ['n' => $index + 1, 'total' => $total]),
+                $ctx->t(match (true) {
+                    $index === 0 => 'profile.photo_caption_main',
+                    // Kept from when more photos were allowed: stored, but not shown to others.
+                    $index >= $max => 'profile.photo_caption_hidden',
+                    default => 'profile.photo_caption',
+                }, ['n' => $index + 1, 'total' => $total]),
                 Keyboard::inline($rows),
             );
         }
@@ -134,11 +139,13 @@ class ProfileHandler
             $rows[] = [[$ctx->t('buttons.add_photo'), 'p:ph:add:0']];
         }
         $rows[] = [[$ctx->t('buttons.back_to_profile'), 'p:view']];
-        $text = $ctx->t($total === 0 ? 'profile.photos_none' : 'profile.photos_summary', ['count' => min($total, $max), 'max' => $max]);
-        if ($total > $max) {
-            // Kept from when more photos were allowed: nothing is deleted, but only the first ones are shown.
-            $text .= "\n\n".$ctx->t('profile.photos_over_limit', ['max' => $max, 'extra' => $total - $max]);
-        }
+        // More than the maximum: kept from when more photos were allowed (nothing is deleted); only the first
+        // ones are shown, and that is what the summary explains.
+        $text = $ctx->t(match (true) {
+            $total === 0 => 'profile.photos_none',
+            $total > $max => 'profile.photos_over_limit',
+            default => 'profile.photos_summary',
+        }, ['count' => $total, 'max' => $max, 'extra' => $total - $max]);
         $ctx->send($text, Keyboard::inline($rows));
     }
 

@@ -626,3 +626,16 @@ Pass 2:
   → retried without the link.
 - Hardening (suspicion, not confirmed): a link removed on retry no longer leaves an empty keyboard row.
 
+
+| Pass | Reviewers | Confirmed issues | Fixed | Counter |
+|---|---|---|---|---|
+| 3 | 1 (whole change) | 1 | 1 | 20 + 1 = **21** |
+
+Pass 3:
+- Low: an album whose photos all failed, sent with no photo yet, told the member to tap a "Done" button that
+  was not there (and offered no Skip) → the receipt says no photo was added and offers Skip at the photo step.
+- Hardening (suspicions): text at the optional photo step now offers Skip/Done instead of "Please send a
+  photo."; a rate-limited receipt edit no longer fails the update (the photo is saved, the next one updates it).
+
+Round 6 stopped after pass 3 because the next request (album cards, browsing keyboard) replaced the
+in-card discovery browsing; its review continues as Round 7 over both changes. **Counter 21, not 0.**

@@ -4,7 +4,7 @@ A free Telegram dating service for adults (18+), running entirely inside Telegra
 existing bot **[@Lovmi_bot](https://t.me/Lovmi_bot)**. First market: Armenia. Languages: Armenian,
 Russian, English.
 
-- Guided registration with durable state, 18+ gate, optional photos (0–6, albums accepted)
+- Guided registration with durable state, 18+ gate, optional photos (0–3, shown as an album; albums accepted)
 - Discovery with reciprocal preferences, distance, activity and exposure balancing
 - **20 unique profile likes per day**, enforced in PostgreSQL and proven under real concurrency
 - Mutual matches put both people in touch directly on Telegram (username or profile link, with consent; no in-bot chat)

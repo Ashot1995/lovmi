@@ -32,7 +32,7 @@ identical for everyone during the free release.
 | `callback_data` is 1–64 bytes | Short `action:arg` callbacks that reference opaque public ids |
 | Deep-link `start` parameter: `A-Za-z0-9_-`, ≤ 64 chars | Referral links `?start=ref_<code>` |
 | `PhotoSize` has `file_id`, `file_unique_id`, `width`, `height`, `file_size`; `file_id`s are persistent; `getFile` URLs contain the bot token | Store `file_id` only; photos are re-sent by id; the admin panel streams bytes through a proxy and never shows a Telegram file URL |
-| Caption ≤ 1024 chars, text ≤ 4096, media group 2–10 items | Bio capped at 500 chars; up to 6 photos |
+| Caption ≤ 1024 chars, text ≤ 4096, media group 2–10 items | Bio capped at 500 chars; up to 3 photos (one album) |
 | `request_location` works in private chats only | Location button offered in the private chat with the bot |
 | `my_chat_member` with status `kicked` / `member` signals block / unblock in private chats | Stop notifications when the bot is blocked |
 | `setMyCommands` accepts `language_code` | Commands registered for `hy`, `ru`, `en` + default |
@@ -97,13 +97,13 @@ flow, referral rewards, complaint categories, current like cap, premium features
 
 ### 4.2 Onboarding
 Welcome → language → Terms + Privacy + 18+ confirmation (versions and timestamps stored) → display
-name → age → gender → who to discover → location (shared or country/city) → 0–6 photos (optional, "Skip" available) →
+name → age → gender → who to discover → location (shared or country/city) → 0–3 photos (optional, "Skip" available) →
 optional bio (≤ 500 chars) → preview → publish. Every step can go back; state is stored in
 PostgreSQL so a restart loses nothing; `/cancel` leaves the flow; `/start` resumes it.
 
 ### 4.3 Discovery
 One card at a time: main photo, name, age, city, approximate distance (if both sides allow),
-bio, like allowance. Buttons: ⬅️ Previous · 1/N · Next ➡️ (with two or more photos; the photo changes in place), Like, Skip, Report, Menu.
+bio, like allowance. Up to 3 photos as a Telegram album, the profile text below; persistent keyboard ❤️ Like · 💌 Like with a message · 👎 Skip · 💤 Stop; ⭐ Super Like, ↩️ Undo, 🚩 Report under the text. (Likes and matches cards keep ⬅️ · n/N · ➡️ photo browsing.)
 
 Never shown: self, non-active accounts (registering, hidden, suspended, banned, deleted), incomplete
 or rejected profiles, anyone blocked in either direction, already liked, already matched, skipped
