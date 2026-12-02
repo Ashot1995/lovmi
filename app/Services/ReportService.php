@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Enums\ModerationActionType;
 use App\Enums\ModerationStatus;
 use App\Enums\ReportCategory;
+use App\Models\Like;
 use App\Models\ModerationAction;
 use App\Models\Report;
 use App\Models\User;
@@ -39,6 +40,12 @@ class ReportService
 
         $description = $description === null ? null : mb_substr(trim($description), 0, 1000);
         $description = $description === '' ? null : $description;
+        // 💌 A personal message the reported person sent the reporter with a like is kept with the report, so
+        // moderators see what was written (the like itself may disappear, e.g. after a block).
+        $note = $target === null ? null : Like::query()->where('liker_id', $target->id)->where('liked_id', $reporter->id)->value('message');
+        if ($note !== null) {
+            $description = mb_substr('💌 «'.$note.'»'.($description !== null ? "\n\n".$description : ''), 0, 1000);
+        }
 
         $report = DB::transaction(function () use ($reporter, $target, $category, $description, $context) {
             if ($target !== null) {

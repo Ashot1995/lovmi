@@ -134,7 +134,12 @@ class ProfileHandler
             $rows[] = [[$ctx->t('buttons.add_photo'), 'p:ph:add:0']];
         }
         $rows[] = [[$ctx->t('buttons.back_to_profile'), 'p:view']];
-        $ctx->send($ctx->t($total === 0 ? 'profile.photos_none' : 'profile.photos_summary', ['count' => $total, 'max' => $max]), Keyboard::inline($rows));
+        $text = $ctx->t($total === 0 ? 'profile.photos_none' : 'profile.photos_summary', ['count' => min($total, $max), 'max' => $max]);
+        if ($total > $max) {
+            // Kept from when more photos were allowed: nothing is deleted, but only the first ones are shown.
+            $text .= "\n\n".$ctx->t('profile.photos_over_limit', ['max' => $max, 'extra' => $total - $max]);
+        }
+        $ctx->send($text, Keyboard::inline($rows));
     }
 
     private function photoAction(Context $ctx, string $action, int $index): void

@@ -20,6 +20,7 @@ class PhotoBrowser
      */
     public static function row(Context $ctx, string $base, int $count, int $index = 0): array
     {
+        $count = min($count, (int) config('lovmi.profile.max_photos'));
         if ($count < 2) {
             return [];
         }
@@ -48,7 +49,8 @@ class PhotoBrowser
 
     public function navigate(Context $ctx, Profile $profile, int $index, string $base): void
     {
-        $photos = $profile->photos()->get()->values();
+        // Only the photos other members see (older profiles may keep more than the current maximum).
+        $photos = $profile->photos()->get()->take((int) config('lovmi.profile.max_photos'))->values();
         $count = $photos->count();
         $message = $ctx->callback['message'] ?? null;
         $messageId = $ctx->callbackMessageId();

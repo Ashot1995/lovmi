@@ -255,7 +255,7 @@ class RegistrationTest extends TestCase
         $this->assertNotContains('photos', app(ProfileService::class)->missingRequirements($this->user()));
     }
 
-    public function test_at_most_six_photos_and_no_duplicates(): void
+    public function test_at_most_three_photos_and_no_duplicates(): void
     {
         $this->untilName();
         $this->user()->conversationState->update(['step' => 'photos']);
@@ -264,12 +264,12 @@ class RegistrationTest extends TestCase
         $this->sendPhoto(self::TG, 'same');
         $this->assertSent('already added that photo');
 
-        foreach (range(2, 7) as $i) {
+        foreach (range(2, 4) as $i) {
             $this->sendPhoto(self::TG, 'p'.$i);
         }
-        $this->assertSame(6, $this->user()->profile->photos()->count());
-        $this->assertSent('maximum of 6 photos');
-        $this->assertSame(range(0, 5), $this->user()->profile->photos()->pluck('position')->all());
+        $this->assertSame(3, $this->user()->profile->photos()->count());
+        $this->assertSent('maximum of 3 photos');
+        $this->assertSame(range(0, 2), $this->user()->profile->photos()->pluck('position')->all());
     }
 
     public function test_invalid_biography_is_rejected_and_bio_can_be_skipped(): void

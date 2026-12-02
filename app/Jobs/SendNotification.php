@@ -3,6 +3,7 @@
 namespace App\Jobs;
 
 use App\Enums\NotificationType;
+use App\Models\Like;
 use App\Models\Notification;
 use App\Models\Profile;
 use App\Models\User;
@@ -93,7 +94,8 @@ class SendNotification implements ShouldQueue
         $muted = ! $this->wanted($user, $notification->type);
         // A match is the only place a free member gets the other person's contact (the matches list is
         // Premium): with match notifications switched off it is still delivered, silently.
-        $silentMatch = $muted && $notification->type === NotificationType::MatchCreated;
+        // A 💌 message waits for an answer the same way: delivered silently too, never dropped.
+        $silentMatch = $muted && in_array($notification->type, [NotificationType::MatchCreated, NotificationType::LikeMessage], true);
         // Other notifications the member switched off are skipped.
         if ($muted && ! $silentMatch) {
             $this->finish($notification, 'skipped', 'disabled_by_user');
@@ -202,7 +204,7 @@ class SendNotification implements ShouldQueue
             NotificationType::MessageReceived, NotificationType::ContactShared => false,
             NotificationType::Reminder => ($prefs?->reminders ?? true) && $user->isActive(),
             NotificationType::Moderation, NotificationType::Premium => true,
-            NotificationType::SuperLike => $prefs?->likes ?? true,
+            NotificationType::SuperLike, NotificationType::LikeMessage => $prefs?->likes ?? true,
         };
     }
 
@@ -256,6 +258,8 @@ class SendNotification implements ShouldQueue
                     $url = null;
                 }
                 $profile = $other->profile->loadMissing('city');
+                // 💌 If the like that made this match carried a personal message to this member, it is shown here.
+                $note = Like::query()->where('liker_id', $other->id)->where('liked_id', $user->id)->value('message');
                 $line = match (true) {
                     $username !== null => $t('matches.contact_username', ['username' => Html::e($username)]),
                     $url !== null => $t('matches.contact_link'),
@@ -263,12 +267,41 @@ class SendNotification implements ShouldQueue
                 };
 
                 return [
-                    self::matchCaption($t('notify.match', ['name' => Html::e($profile->display_name)]), $profile, $locale, $line),
+                    self::matchCaption($t('notify.match', ['name' => Html::e($profile->display_name)])
+                        .($note !== null ? "\n\n".$t('notify.they_wrote', ['message' => Html::e($note)]) : ''), $profile, $locale, $line),
                     // The other person's Telegram profile (or "check again"), plus Block / Report / Unmatch.
                     // Free for everyone: no Premium needed to reach or leave a match.
                     Keyboard::inline(MatchesHandler::safetyRows($t, $match->public_id, $url, $profile->display_name)),
                     $profile->photos()->value('telegram_file_id'),
                     true, // a profile card: the default avatar when there is no photo
+                ];
+
+            case NotificationType::LikeMessage:
+                // 💌 Only while the like is still waiting for this member (not answered, dismissed, blocked or
+                // reported away) and both profiles are visible; a match is announced by its own notification.
+                $like = Like::query()->find((int) ($payload['like'] ?? 0));
+                if ($like === null || $like->liked_id !== $user->id || $like->message === null || ! $user->isActive()
+                    || ! $discovery->receivedLikes($user)->whereKey($like->id)->exists()
+                    || $matches->between($user->id, $like->liker_id) !== null) {
+                    return null;
+                }
+                $other = User::query()->with('profile.city')->find($like->liker_id);
+                if ($other?->profile === null) {
+                    return null;
+                }
+                $id = $other->public_id;
+
+                return [
+                    // Who it is from and what they wrote, then their profile. No contact details: those are
+                    // exchanged only after a mutual match.
+                    self::matchCaption($t('notify.like_message', ['name' => Html::e($other->profile->display_name)])
+                        ."\n\n«".Html::e($like->message).'»', $other->profile, $locale, $t('notify.like_message_hint')),
+                    Keyboard::inline([
+                        [[$t('buttons.like_back'), "l:like:{$id}"], [$t('buttons.skip'), "l:skip:{$id}"]],
+                        [[$t('buttons.block'), "l:block:{$id}"], [$t('buttons.report'), "l:report:{$id}"]],
+                    ]),
+                    $other->profile->photos()->value('telegram_file_id'),
+                    true,
                 ];
 
             case NotificationType::Moderation:

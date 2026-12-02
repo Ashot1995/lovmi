@@ -11,12 +11,14 @@ use App\Monetization\Features;
 use App\Monetization\Membership;
 use App\Monetization\UndoService;
 use App\Services\BlockService;
+use App\Services\ContentFilter;
 use App\Services\DailyLikeAllowance;
 use App\Services\DiscoveryService;
 use App\Services\Eligibility;
 use App\Services\LikeResult;
 use App\Services\LikeService;
 use App\Services\Metrics;
+use App\Support\Html;
 use App\Telegram\Context;
 use App\Telegram\Keyboard;
 use App\Telegram\PhotoBrowser;
@@ -33,6 +35,25 @@ class DiscoveryHandler
         private readonly ProfileCard $card,
         private readonly Metrics $metrics,
     ) {}
+
+    /** The browsing keyboard: a persistent reply keyboard, one row, emoji only (the same in every language). */
+    public const BROWSE = ['like' => '❤️', 'message' => '💌', 'skip' => '👎', 'stop' => '💤'];
+
+    public static function browseAction(?string $text): ?string
+    {
+        $action = $text === null ? false : array_search($text, self::BROWSE, true);
+
+        return $action === false ? null : $action;
+    }
+
+    public static function browseKeyboard(): array
+    {
+        return [
+            'keyboard' => [array_map(fn (string $label) => ['text' => $label], array_values(self::BROWSE))],
+            'resize_keyboard' => true,
+            'is_persistent' => true,
+        ];
+    }
 
     public function start(Context $ctx, ?string $argument = null): void
     {
@@ -53,6 +74,8 @@ class DiscoveryHandler
             return;
         }
 
+        // The browsing keyboard stays visible while profiles are shown (💤 brings the main menu back).
+        $ctx->send($ctx->t('browse.started'), self::browseKeyboard());
         $this->showNext($ctx);
     }
 
@@ -75,7 +98,13 @@ class DiscoveryHandler
         $this->renderCard($ctx, $user, $next['profile'], $next['distance_km']);
     }
 
-    /** Sends one discovery card (also used to bring back a profile after "undo"). */
+    /**
+     * Sends one discovery card (also used to bring back a profile after "undo"): the photos together as a native
+     * Telegram album (full screen and swipe by Telegram), then name, age, city and description below them. Like,
+     * message, skip and stop are on the persistent browsing keyboard; the less frequent actions (Super Like,
+     * Undo, Report) are small buttons under the text. With one photo, or none (default avatar), it is a single
+     * photo with that text.
+     */
     private function renderCard(Context $ctx, User $user, Profile $profile, ?float $distanceKm): void
     {
         $id = $profile->user->public_id;
@@ -85,36 +114,187 @@ class DiscoveryHandler
             ? $ctx->t('likes.unlimited')
             : $ctx->t('likes.remaining', ['remaining' => $this->allowance->remaining($user), 'limit' => $limit]);
 
-        $features = app(Features::class);
-        $rows = [
-            // ⬅️ Previous · 1/3 · Next ➡️ (only with two or more photos): changes the photo on this card.
-            PhotoBrowser::row($ctx, "d:pv:{$id}", $profile->photos->count()),
-            [[$ctx->t('buttons.like'), "d:like:{$id}"], [$ctx->t('buttons.skip'), "d:skip:{$id}"]],
-            array_values(array_filter([
-                // Also when the feature is off: Super Likes already bought stay usable.
-                $features->isOn('super_like') || app(Balances::class)->get($user->identity_hash, 'super_likes') > 0
-                    ? [$ctx->t('buttons.super_like'), "d:super:{$id}"] : null,
-                app(UndoService::class)->available($user) ? [$ctx->t('buttons.undo'), 'd:undo'] : null,
-            ])),
-            [[$ctx->t('buttons.report'), "d:report:{$id}"]],
-            [[$ctx->t('buttons.menu'), 'menu:main']],
-        ];
+        $extras = Keyboard::inline([array_values(array_filter([
+            // Also when the feature is off: Super Likes already bought stay usable.
+            app(Features::class)->isOn('super_like') || app(Balances::class)->get($user->identity_hash, 'super_likes') > 0
+                ? [$ctx->t('buttons.super_like'), "d:super:{$id}"] : null,
+            app(UndoService::class)->available($user) ? [$ctx->t('buttons.undo'), 'd:undo'] : null,
+            [$ctx->t('buttons.report'), "d:report:{$id}"],
+        ]))]);
+        $caption = $this->card->caption($profile, $ctx->locale(), $distanceKm, $footer);
+        $photos = $this->card->cardPhotos($profile);
 
-        $sent = $ctx->sendCard(
-            $this->card->mainPhoto($profile),
-            $this->card->caption($profile, $ctx->locale(), $distanceKm, $footer),
-            Keyboard::inline($rows),
-            ['protect_content' => true],
-        );
+        if (count($photos) >= 2) {
+            $ctx->sendAlbum($photos, ['protect_content' => true]);
+            $sent = $ctx->send($caption, $extras, ['protect_content' => true]);
+        } else {
+            $sent = $ctx->sendCard($photos[0] ?? null, $caption, $extras, ['protect_content' => true]);
+        }
 
         $this->discovery->recordImpression($profile);
         $this->metrics->increment('discovery_views');
-        $ctx->setState('discovery', 'card', ['candidate' => $id, 'message_id' => $sent['message_id'] ?? null]);
+        // shown_at: a keyboard press sent before this card was on screen (a double tap) is not applied to it.
+        $ctx->setState('discovery', 'card', ['candidate' => $id, 'shown_at' => now()->getTimestamp(), 'message_id' => $sent['message_id'] ?? null]);
 
         // Sponsored placement after every N viewed profiles (never for Premium).
         if ($ad = app(AdService::class)->afterProfileView($user)) {
             app(AdHandler::class)->render($ctx, $ad['campaign'], $ad['impression']);
         }
+    }
+
+    /**
+     * A browsing keyboard button. It acts on the card currently shown (the state), never on an older one: a
+     * press sent before the current card appeared is ignored.
+     *
+     * @param  'like'|'message'|'skip'|'stop'  $action
+     */
+    public function browse(Context $ctx, string $action): void
+    {
+        if ($action === 'stop') {
+            $ctx->clearState();
+            app(MenuHandler::class)->show($ctx, $ctx->t('browse.stopped'));
+
+            return;
+        }
+
+        $state = $ctx->state();
+        $publicId = $state?->flow === 'discovery' ? ($state->data['candidate'] ?? null) : null;
+        if ($publicId === null) {
+            $this->start($ctx);
+
+            return;
+        }
+        $sentAt = (int) ($ctx->message['date'] ?? 0);
+        if ($sentAt > 0 && $sentAt <= (int) ($state->data['shown_at'] ?? 0)) {
+            return;
+        }
+        if (! $this->mayAct($ctx)) {
+            return;
+        }
+
+        $user = $ctx->user;
+        $target = User::query()->with('profile.photos')->where('public_id', $publicId)->where('status', '!=', 'deleted')->first();
+        if ($target === null || $target->id === $user->id) {
+            $this->showNext($ctx);
+
+            return;
+        }
+
+        switch ($action) {
+            case 'like':
+                $result = $this->likes->like($user, $target);
+                if ($result->status === LikeResult::LIMIT_REACHED) {
+                    $ctx->send($ctx->t('likes.limit_reached', ['limit' => $result->limit]));
+
+                    return; // The card stays: it can still be skipped.
+                }
+                if ($result->status === LikeResult::SAFETY_LIMIT) {
+                    $ctx->send($ctx->t('likes.safety_limit'));
+
+                    return;
+                }
+                $this->showNext($ctx);
+
+                return;
+
+            case 'skip':
+                $this->discovery->skip($user, $target, undoable: true);
+                $this->showNext($ctx);
+
+                return;
+
+            case 'message':
+                if (! app(Membership::class)->isPremium($user) && $this->allowance->remaining($user) < 1
+                    && app(Balances::class)->get($user->identity_hash, 'extra_likes') < 1) {
+                    $ctx->send($ctx->t('likes.limit_reached', ['limit' => $this->allowance->limit()]));
+
+                    return;
+                }
+                $ctx->setState('discovery', 'message', $state->data);
+                $ctx->send($ctx->t('browse.write_message', [
+                    'name' => Html::e($target->profile->display_name),
+                    'max' => config('lovmi.likes.message_max'),
+                ]));
+
+                return;
+        }
+    }
+
+    /** Text while browsing: the personal message for 💌, or a reminder of the buttons. */
+    public function message(Context $ctx): void
+    {
+        $state = $ctx->state();
+        if ($state?->step !== 'message') {
+            $ctx->send($ctx->t('browse.started'), self::browseKeyboard());
+
+            return;
+        }
+        $text = $ctx->text();
+        if ($text === null) {
+            $ctx->send($ctx->t('browse.message_text_only'));
+
+            return;
+        }
+        $error = app(ContentFilter::class)->likeMessage($text);
+        if ($error !== null) {
+            $ctx->send($ctx->t('browse.'.$error, ['max' => config('lovmi.likes.message_max')]));
+
+            return;
+        }
+        if (! $this->mayAct($ctx)) {
+            return;
+        }
+
+        $user = $ctx->user;
+        $target = User::query()->where('public_id', (string) ($state->data['candidate'] ?? ''))->where('status', '!=', 'deleted')->first();
+        if ($target === null || $target->id === $user->id) {
+            $ctx->send($ctx->t('errors.profile_unavailable'));
+            $this->showNext($ctx);
+
+            return;
+        }
+
+        $result = $this->likes->like($user, $target, trim($text));
+        switch ($result->status) {
+            case LikeResult::LIMIT_REACHED:
+                $ctx->setState('discovery', 'card', $state->data);
+                $ctx->send($ctx->t('likes.limit_reached', ['limit' => $result->limit]));
+
+                return;
+            case LikeResult::SAFETY_LIMIT:
+                $ctx->setState('discovery', 'card', $state->data);
+                $ctx->send($ctx->t('likes.safety_limit'));
+
+                return;
+        }
+        $ctx->send($ctx->t(match (true) {
+            $result->created() => 'browse.message_sent',
+            $result->status === LikeResult::DUPLICATE => 'likes.already',
+            default => 'errors.profile_unavailable',
+        }));
+        $this->showNext($ctx);
+    }
+
+    /** Same rules as the card buttons: an active, visible member with a contact. */
+    private function mayAct(Context $ctx): bool
+    {
+        $user = $ctx->user;
+        if ($user->status !== UserStatus::Active) {
+            $ctx->clearState();
+            $ctx->send($ctx->t('discovery.hidden'), Keyboard::inline([[[$ctx->t('buttons.show_profile'), 'acc:show']]]));
+
+            return false;
+        }
+        if (! $this->eligibility->isDiscoverable($user->load('profile'))) {
+            $ctx->clearState();
+            if (! app(ContactHandler::class)->gate($ctx)) {
+                app(ProfileHandler::class)->show($ctx, $ctx->t('discovery.under_review'));
+            }
+
+            return false;
+        }
+
+        return true;
     }
 
     public function callback(Context $ctx, array $args): void

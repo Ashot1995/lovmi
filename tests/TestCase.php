@@ -74,7 +74,7 @@ abstract class TestCase extends BaseTestCase
         $id = $user instanceof User ? $user->telegram_id : $user;
 
         return $this->sendUpdate(['message' => [
-            'message_id' => ++self::$messageId, 'date' => time(), 'text' => $text,
+            'message_id' => ++self::$messageId, 'date' => now()->getTimestamp(), 'text' => $text,
             'from' => $this->tgFrom($user, $from), 'chat' => ['id' => $id, 'type' => 'private'],
         ]]);
     }
@@ -84,7 +84,7 @@ abstract class TestCase extends BaseTestCase
         $id = $user instanceof User ? $user->telegram_id : $user;
 
         return $this->sendUpdate(['message' => $payload + [
-            'message_id' => ++self::$messageId, 'date' => time(),
+            'message_id' => ++self::$messageId, 'date' => now()->getTimestamp(),
             'from' => $this->tgFrom($user), 'chat' => ['id' => $id, 'type' => 'private'],
         ]]);
     }
@@ -105,7 +105,7 @@ abstract class TestCase extends BaseTestCase
 
         return $this->sendUpdate(['callback_query' => [
             'id' => 'cb'.(++self::$messageId), 'from' => $this->tgFrom($user), 'data' => $data,
-            'message' => ['message_id' => $messageId ?? ++self::$messageId, 'date' => time(), 'chat' => ['id' => $id, 'type' => 'private']],
+            'message' => ['message_id' => $messageId ?? ++self::$messageId, 'date' => now()->getTimestamp(), 'chat' => ['id' => $id, 'type' => 'private']],
         ]]);
     }
 

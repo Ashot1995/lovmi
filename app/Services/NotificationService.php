@@ -62,6 +62,12 @@ class NotificationService
         $this->notify($recipient, NotificationType::SuperLike, "super:{$like->id}", ['from' => $like->liker_id]);
     }
 
+    /** 💌 A like with a personal message is delivered individually, with the sender's profile and message. */
+    public function likeMessageReceived(User $recipient, Like $like): void
+    {
+        $this->notify($recipient, NotificationType::LikeMessage, "likemsg:{$like->id}", ['from' => $like->liker_id, 'like' => $like->id]);
+    }
+
     public function matchCreated(DatingMatch $match): void
     {
         foreach ([[$match->user_low_id, $match->user_high_id], [$match->user_high_id, $match->user_low_id]] as [$to, $other]) {

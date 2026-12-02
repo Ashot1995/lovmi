@@ -40,6 +40,26 @@ class ContentFilter
         return null;
     }
 
+    /**
+     * 💌 A personal message sent with a like: short, no contact details (those are shared only after a mutual
+     * match), no blocked terms, no spam.
+     */
+    public function likeMessage(string $text): ?string
+    {
+        $length = mb_strlen(trim($text));
+        if ($length < 1 || $length > (int) config('lovmi.likes.message_max')) {
+            return 'message_length';
+        }
+        if ($this->containsContact($text)) {
+            return 'message_contact';
+        }
+        if ($this->containsBlockedTerm($text) || $this->looksLikeSpam($text)) {
+            return 'message_spam';
+        }
+
+        return null;
+    }
+
     public function containsContact(string $text): bool
     {
         return (bool) (preg_match(self::URL, $text) || preg_match(self::HANDLE, $text) || preg_match(self::PHONE, $text));

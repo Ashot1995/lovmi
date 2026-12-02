@@ -115,7 +115,7 @@ class FiltersHandler
             'int' => $this->toggleRows($ctx, ProfileAttributes::INTERESTS, $prefs->filter_interests ?? [], 'attr.interest.', 'int'),
             'height' => [...array_map(fn ($h) => [[$h.' cm', 's:f:height:'.$h]], self::HEIGHTS), [[$ctx->t('filters.any'), 's:f:height:0']]],
             'bio' => [[[$ctx->t($prefs->filter_has_bio ? 'filters.bio_off' : 'filters.bio_on'), 's:f:bio:toggle']]],
-            'photos' => [array_map(fn (int $n) => [($prefs->filter_min_photos === $n ? '✅ ' : '').$n.'+', 's:f:photos:'.$n], [2, 3, 4]), [[$ctx->t('filters.any'), 's:f:photos:0']]],
+            'photos' => [array_map(fn (int $n) => [($prefs->filter_min_photos === $n ? '✅ ' : '').$n.'+', 's:f:photos:'.$n], range(2, (int) config('lovmi.profile.max_photos'))), [[$ctx->t('filters.any'), 's:f:photos:0']]],
         };
         $rows[] = [[$ctx->t('buttons.back'), 's:f']];
         $ctx->send($ctx->t('filters.choose', ['filter' => $ctx->t(self::ITEMS[$item][1])]), Keyboard::inline($rows));
@@ -142,7 +142,7 @@ class FiltersHandler
                 ? $prefs->update(['filter_min_height' => (int) explode('-', $value)[0], 'filter_max_height' => (int) explode('-', $value)[1]])
                 : $prefs->update(['filter_min_height' => null, 'filter_max_height' => null]),
             'bio' => $prefs->update(['filter_has_bio' => ! $prefs->filter_has_bio]),
-            'photos' => $prefs->update(['filter_min_photos' => in_array((int) $value, [2, 3, 4], true) ? (int) $value : null]),
+            'photos' => $prefs->update(['filter_min_photos' => in_array((int) $value, range(2, (int) config('lovmi.profile.max_photos')), true) ? (int) $value : null]),
         };
     }
 

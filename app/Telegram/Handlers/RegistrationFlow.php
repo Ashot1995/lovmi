@@ -654,8 +654,16 @@ class RegistrationFlow
         $group = is_string($message['media_group_id'] ?? null) ? $message['media_group_id'] : null;
 
         if (! isset($message['photo']) || ! is_array($message['photo'])) {
-            $ctx->send($ctx->t(isset($message['document']) || isset($message['video']) || isset($message['animation'])
-                ? 'validation.photo_as_photo' : 'validation.photo_expected'));
+            $asFile = isset($message['document']) || isset($message['video']) || isset($message['animation']);
+            if ($step === 'photos' && ! $asFile) {
+                // The photo step is optional: say so, with the way on.
+                $hasPhotos = $this->profile($ctx)->photos()->exists();
+                $ctx->send($ctx->t('photos.expected_or_skip'), Keyboard::inline([[$hasPhotos
+                    ? [$ctx->t('buttons.photos_done'), 'reg:pd'] : [$ctx->t('buttons.skip_photos'), 'reg:pskip']]]));
+
+                return;
+            }
+            $ctx->send($ctx->t($asFile ? 'validation.photo_as_photo' : 'validation.photo_expected'));
 
             return;
         }
@@ -689,6 +697,8 @@ class RegistrationFlow
         }
         if ($count >= 1) {
             $rows[] = [[$ctx->t('buttons.photos_done'), $done]];
+        } elseif ($step === 'photos') {
+            $rows[] = [[$ctx->t('buttons.skip_photos'), 'reg:pskip']];
         }
 
         if ($group === null) {
@@ -721,10 +731,14 @@ class RegistrationFlow
                 $ctx->tg->editText($ctx->chatId, (int) $receipt['message_id'], $text, Keyboard::inline($rows));
                 $edited = true;
             } catch (TelegramApiException $e) {
-                if (! $e->isStaleInteraction()) {
+                if ($e->isRateLimited()) {
+                    // Photos of an album arrive quickly: the photo is saved, the next one updates the receipt.
+                    $edited = true;
+                } elseif (! $e->isStaleInteraction()) {
                     throw $e;
+                } else {
+                    $edited = str_contains(strtolower($e->description), 'not modified');
                 }
-                $edited = str_contains(strtolower($e->description), 'not modified');
             }
         }
         if (! $edited) {
@@ -746,7 +760,11 @@ class RegistrationFlow
                 .($times > 1 ? ' (×'.$times.')' : '');
         }
         $lines[] = '';
-        $lines[] = $ctx->t($count >= $max ? 'photos.full' : 'photos.send_more_or_done');
+        $lines[] = $ctx->t(match (true) {
+            $count >= $max => 'photos.full',
+            $count === 0 => 'photos.none_added',
+            default => 'photos.send_more_or_done',
+        });
 
         return implode("\n", $lines);
     }

@@ -13,6 +13,7 @@ use App\Services\DiscoveryService;
 use App\Services\Eligibility;
 use App\Services\LikeResult;
 use App\Services\LikeService;
+use App\Support\Html;
 use App\Telegram\Context;
 use App\Telegram\Keyboard;
 use App\Telegram\PhotoBrowser;
@@ -90,7 +91,9 @@ class LikesHandler
         $profile = $like->liker->profile;
         $id = $like->liker->public_id;
         $limit = $this->allowance->limit();
-        $footer = ($like->is_super ? $ctx->t('received.super_badge')."\n" : '').$ctx->t('received.footer', ['count' => $count])."\n"
+        $footer = ($like->is_super ? $ctx->t('received.super_badge')."\n" : '')
+            .($like->message !== null ? $ctx->t('notify.they_wrote', ['message' => Html::e($like->message)])."\n" : '')
+            .$ctx->t('received.footer', ['count' => $count])."\n"
             .(app(Membership::class)->isPremium($user)
                 ? $ctx->t('likes.unlimited')
                 : $ctx->t('likes.remaining', ['remaining' => $this->allowance->remaining($user), 'limit' => $limit]));
@@ -123,7 +126,11 @@ class LikesHandler
         // that shows or answers a liker. Block and Report stay possible on an old card (safety is never
         // behind a paywall); they still require a pending like below.
         $access = $this->access($ctx);
-        if ($access !== 'full' && ! in_array($action, ['block', 'report'], true)) {
+        // 💌 A like with a personal message was sent to be read and answered: the sender chose to show who they
+        // are, so its own buttons work for everyone (plain likes keep the Premium rule).
+        $messageLike = $publicId !== '' && $this->discovery->receivedLikes($user)->whereNotNull('message')
+            ->whereHas('liker', fn ($q) => $q->where('public_id', $publicId))->exists();
+        if ($access !== 'full' && ! $messageLike && ! in_array($action, ['block', 'report'], true)) {
             $ctx->answer($ctx->t($access === 'disabled' ? 'received.disabled' : 'received.premium_only'), true);
             $ctx->removeButtons();
             if ($access === 'count_only') {

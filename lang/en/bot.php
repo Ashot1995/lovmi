@@ -278,6 +278,9 @@ return [
         'match' => "💞 <b>It's a match!</b>\n\nYou and :name liked each other. Conversations happen directly on Telegram.",
         'reminder' => 'Lovmi has people you could meet. Take a look?',
         'super_like' => '⭐ Someone sent you a Super Like!',
+        'like_message' => '💌 <b>:name</b> liked you and wrote:',
+        'like_message_hint' => 'Like back to match — then you can talk on Telegram.',
+        'they_wrote' => '💌 Message: «:message»',
     ],
     'profile' => [
         'saved' => '✅ Saved.',
@@ -296,6 +299,7 @@ return [
         'status_no_contact' => '⚠️ Your profile is not shown: your matches would have no way to contact you on Telegram. Open /search to fix it.',
         'photos_none' => 'You have no photos yet (up to :max).',
         'send_photos' => 'Send your photos now — you can add :left more, and select several at once.',
+        'photos_over_limit' => 'Only your first :max photos are shown to others. :extra more are kept from before: remove or reorder photos to choose which ones are shown.',
     ],
     'photos' => [
         'how_to_send' => "<b>How to send photos</b>\n\nTelegram does not let bots open your gallery directly, so:\n1. Tap 📎 (the paperclip) next to the message field.\n2. Choose <b>Gallery</b> and select one or more photos (up to :max).\n3. Tap <b>Send</b>.\n\nOn a computer you can also drag photos into this chat. Send them as photos (compressed), not as files.",
@@ -303,6 +307,18 @@ return [
         'full' => 'You have reached the maximum number of photos.',
         'send_more_or_done' => 'Send more photos or tap «✅ Done with photos».',
         'replaced_first_of_album' => '✅ Photo replaced. Only one photo of the album was used; the others were not added.',
+        'expected_or_skip' => 'Please send a photo — or tap «⏭ Skip for now» and add photos later.',
+        'none_added' => 'No photo was added. Please try another one.',
+    ],
+    'browse' => [
+        'started' => "👀 <b>Browsing profiles</b>\n\n❤️ like · 💌 like with a message · 👎 skip · 💤 stop",
+        'write_message' => "💌 Write a short message to <b>:name</b> (up to :max characters). It is sent together with your like.\n\nNo contact details or links, please: you get each other's Telegram after a mutual match.\n\n👎 skip · 💤 stop",
+        'message_sent' => '💌 Your like and message were sent.',
+        'message_length' => 'Please keep your message between 1 and :max characters.',
+        'message_contact' => 'Please don\'t share contact details or links. You get each other\'s Telegram after a mutual match.',
+        'message_spam' => 'This message can\'t be sent. Please write something personal.',
+        'message_text_only' => 'Please write your message as text.',
+        'stopped' => '💤 Browsing paused. Tap 🔍 to continue at any time.',
     ],
     'settings' => [
         'summary' => "<b>Settings</b>\n\n💞 Show me: :interest\n🎂 Ages: :min–:max\n📏 Distance: :distance\n👁 Profile: :visibility",

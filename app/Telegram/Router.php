@@ -118,6 +118,16 @@ class Router
             return;
         }
 
+        // ❤️ 💌 👎 💤 on the browsing keyboard: act on the profile currently shown.
+        if ($command === null && $user->isMember() && ($browse = DiscoveryHandler::browseAction($ctx->text())) !== null) {
+            if ($ctx->state()?->flow !== 'discovery') {
+                $ctx->clearState();
+            }
+            app(DiscoveryHandler::class)->browse($ctx, $browse);
+
+            return;
+        }
+
         $menuAction = $command === null && $user->isMember() && $ctx->text() !== null ? app(MenuHandler::class)->actionForLabel($ctx->text()) : null;
         $command ??= $menuAction;
 
@@ -155,9 +165,11 @@ class Router
                 'report' => app(SafetyHandler::class)->message($ctx),
                 'appeal' => app(SafetyHandler::class)->appealMessage($ctx),
                 'settings' => app(SettingsHandler::class)->message($ctx),
+                'discovery' => $user->isMember() ? app(DiscoveryHandler::class)->message($ctx) : null,
                 default => null,
             };
-            if (in_array($state->flow, ['registration', 'edit', 'report', 'appeal', 'settings'], true)) {
+            if (in_array($state->flow, ['registration', 'edit', 'report', 'appeal', 'settings'], true)
+                || ($state->flow === 'discovery' && $user->isMember())) {
                 return;
             }
         }

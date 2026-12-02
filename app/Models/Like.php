@@ -14,6 +14,7 @@ use Illuminate\Support\Carbon;
  * @property Carbon|null $dismissed_at
  * @property Carbon $created_at
  * @property bool $is_super
+ * @property string|null $message the personal message sent with a 💌 like
  */
 class Like extends Model
 {

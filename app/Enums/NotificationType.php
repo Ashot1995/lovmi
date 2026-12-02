@@ -13,4 +13,6 @@ enum NotificationType: string
     // Purchases, renewals, expiry, refunds, grants: always delivered (they are about the member's money).
     case Premium = 'premium';
     case SuperLike = 'super_like';
+    // 💌 A like with a personal message: shows who it is from and the message (the sender chose to write).
+    case LikeMessage = 'like_message';
 }

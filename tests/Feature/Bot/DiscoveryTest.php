@@ -63,19 +63,26 @@ class DiscoveryTest extends TestCase
 
         $this->sendText($this->viewer, '/search');
 
-        $call = $this->telegramCalls('sendPhoto')[0][1];
-        $this->assertStringContainsString('<b>Anna, 25</b>', $call['caption']);
-        $this->assertStringContainsString('Yerevan', $call['caption']);
-        $this->assertStringContainsString('I enjoy travelling.', $call['caption']);
-        $this->assertStringContainsString('Likes remaining today: 20/20', $call['caption']);
+        // The browsing keyboard: one persistent row of four buttons.
+        $keyboard = $this->telegramCalls('sendMessage')[0][1]['reply_markup'];
+        $this->assertSame(['❤️', '💌', '👎', '💤'], array_column($keyboard['keyboard'][0], 'text'));
+        $this->assertTrue($keyboard['is_persistent']);
+
+        // Two photos: a native album, then the profile text below it.
+        $album = $this->telegramCalls('sendMediaGroup')[0][1];
+        $this->assertCount(2, $album['media']);
+        $this->assertTrue($album['protect_content']);
+        $call = $this->telegramCalls('sendMessage')[1][1];
+        $this->assertStringContainsString('<b>Anna, 25</b>', $call['text']);
+        $this->assertStringContainsString('Yerevan', $call['text']);
+        $this->assertStringContainsString('I enjoy travelling.', $call['text']);
+        $this->assertStringContainsString('Likes remaining today: 20/20', $call['text']);
         $this->assertTrue($call['protect_content']);
 
         $data = collect($call['reply_markup']['inline_keyboard'])->flatten(1)->pluck('callback_data')->all();
         $id = $anna->public_id;
-        // ⬅️ Previous · 1/2 · Next ➡️ first (two photos); Super Like is offered (it explains how to get one when
-        // none is available); Undo appears only after a skip.
-        $this->assertSame(["d:pv:{$id}:1", 'noop', "d:pv:{$id}:1", "d:like:{$id}", "d:skip:{$id}", "d:super:{$id}", "d:report:{$id}", 'menu:main'], $data);
-        $this->assertSame('1/2', $call['reply_markup']['inline_keyboard'][0][1]['text']);
+        // Super Like is offered (it explains how to get one when none is available); Undo appears only after a skip.
+        $this->assertSame(["d:super:{$id}", "d:report:{$id}"], $data);
     }
 
     public function test_card_never_exposes_private_data(): void
@@ -181,7 +188,9 @@ class DiscoveryTest extends TestCase
 
         $this->assertSent('nobody new to show');
         $this->assertCount(0, $this->telegramCalls('sendPhoto'));
-        $data = collect($this->telegramCalls('sendMessage')[0][1]['reply_markup']['inline_keyboard'])->flatten(1)->pluck('callback_data')->all();
+        // [0] sets the browsing keyboard; [1] is the empty state with its options.
+        $this->assertSame(['❤️', '💌', '👎', '💤'], array_column($this->telegramCalls('sendMessage')[0][1]['reply_markup']['keyboard'][0], 'text'));
+        $data = collect($this->telegramCalls('sendMessage')[1][1]['reply_markup']['inline_keyboard'])->flatten(1)->pluck('callback_data')->all();
         $this->assertSame(['s:dist', 's:age', 'p:e:location', 'menu:invite', 'menu:main'], $data);
         $this->assertSame(1, Profile::query()->count());
     }

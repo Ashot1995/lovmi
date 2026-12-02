@@ -143,25 +143,25 @@ class OptionalPhotosTest extends TestCase
         $this->assertSame($before + 1, count($this->telegramCalls('sendMessage')), 'one confirmation for the album');
         $edits = $this->telegramCalls('editMessageText');
         $this->assertCount(2, $edits);
-        $this->assertStringContainsString('Photos added: 3. You now have 3/6.', end($edits)[1]['text']);
-        $this->assertSame(['reg:padd', 'reg:pd'], collect(end($edits)[1]['reply_markup']['inline_keyboard'])->flatten(1)->pluck('callback_data')->all());
+        $this->assertStringContainsString('Photos added: 3. You now have 3/3.', end($edits)[1]['text']);
+        $this->assertSame(['reg:pd'], collect(end($edits)[1]['reply_markup']['inline_keyboard'])->flatten(1)->pluck('callback_data')->all());
         $this->assertSame('photos', $this->user()->conversationState->step, 'more photos can follow');
     }
 
-    public function test_an_album_over_the_limit_keeps_six_and_says_why(): void
+    public function test_an_album_over_the_limit_keeps_three_and_says_why(): void
     {
         $this->untilPhotos();
-        foreach (['b1', 'b2', 'b3', 'b4', 'b5'] as $unique) {
+        foreach (['b1', 'b2'] as $unique) {
             $this->sendPhoto(self::TG, $unique);
         }
         foreach (['c1', 'c2', 'c3'] as $unique) {
             $this->albumPhoto(self::TG, 'album-2', $unique);
         }
 
-        $this->assertSame(6, $this->user()->profile->photos()->count());
+        $this->assertSame(3, $this->user()->profile->photos()->count());
         $last = collect($this->telegramCalls('editMessageText'))->last();
-        $this->assertStringContainsString('Photos added: 1. You now have 6/6.', $last[1]['text']);
-        $this->assertStringContainsString('maximum of 6 photos. (×2)', $last[1]['text']);
+        $this->assertStringContainsString('Photos added: 1. You now have 3/3.', $last[1]['text']);
+        $this->assertStringContainsString('maximum of 3 photos. (×2)', $last[1]['text']);
         $this->assertStringContainsString('reached the maximum', $last[1]['text']);
     }
 
@@ -179,7 +179,7 @@ class OptionalPhotosTest extends TestCase
     {
         $member = User::factory()->member([], [], 1)->create(['telegram_id' => 7300002]);
         $this->tap($member, 'p:ph:add:0');
-        $this->assertSent('you can add 5 more', $member);
+        $this->assertSent('you can add 2 more', $member);
         $this->assertSame('photo_add', $member->fresh()->conversationState->step);
 
         foreach (['e1', 'e2'] as $unique) {
@@ -191,7 +191,7 @@ class OptionalPhotosTest extends TestCase
 
         $this->tap($member, 'p:photos');
         $this->assertNull($member->fresh()->conversationState);
-        $this->assertSent('You have 3 of 6 photos.', $member);
+        $this->assertSent('You have 3 of 3 photos.', $member);
     }
 
     public function test_replacing_with_an_album_uses_the_first_photo_and_ignores_the_rest_quietly(): void
@@ -261,31 +261,37 @@ class OptionalPhotosTest extends TestCase
         $this->assertSame('fresh', Cache::get(DefaultAvatar::CACHE_KEY));
     }
 
-    public function test_photos_are_browsed_in_place_on_the_discovery_card(): void
+    public function test_discovery_shows_up_to_three_photos_as_an_album_with_the_text_below(): void
     {
         $viewer = User::factory()->member(['gender' => 'man'], ['interested_in' => 'women'])->create(['telegram_id' => 7300007]);
         $anna = User::factory()->member(['gender' => 'woman', 'display_name' => 'Anna'], ['interested_in' => 'men'])->create();
-        $this->photos($anna, 3);
+        $this->photos($anna, 5); // kept from when six were allowed: only the first three are shown, none deleted
         $this->sendText($viewer, '/search');
-        $card = $this->cardFrom($this->telegramCalls('sendPhoto')[0][1]);
-        $id = $anna->public_id;
-        $this->assertSame(['⬅️ Previous', '1/3', 'Next ➡️'], array_column($card['reply_markup']['inline_keyboard'][0], 'text'));
 
-        $this->tapCard($viewer, "d:pv:{$id}:1", $card);
-        $edit = $this->telegramCalls('editMessageMedia')[0][1];
-        $this->assertSame(['type' => 'photo', 'media' => 'file-1'], array_intersect_key($edit['media'], ['type' => 1, 'media' => 1]));
-        $this->assertSame($card['caption'], $edit['media']['caption'], 'the profile text stays');
-        $this->assertSame($card['caption_entities'], $edit['media']['caption_entities']);
-        $rows = $edit['reply_markup']['inline_keyboard'];
-        $this->assertSame(['⬅️ Previous', '2/3', 'Next ➡️'], array_column($rows[0], 'text'));
-        $this->assertSame(["d:pv:{$id}:0", 'noop', "d:pv:{$id}:2"], array_column($rows[0], 'callback_data'));
-        $this->assertSame(["d:like:{$id}", "d:skip:{$id}"], array_column($rows[1], 'callback_data'), 'Like and Skip stay');
+        $this->assertSame(['file-0', 'file-1', 'file-2'], array_column($this->telegramCalls('sendMediaGroup')[0][1]['media'], 'media'));
+        $this->assertStringContainsString('<b>Anna, 25</b>', collect($this->telegramCalls('sendMessage'))->last()[1]['text']);
+        $this->assertSame(5, $anna->profile->photos()->count());
+    }
 
-        // "Previous" on the first photo wraps around to the last.
-        $this->tapCard($viewer, "d:pv:{$id}:-1", $card);
-        $this->assertSame('file-2', $this->telegramCalls('editMessageMedia')[1][1]['media']['media']);
-        // Browsing does not move the queue on: the card is still the current one.
-        $this->assertSame($id, $viewer->fresh()->conversationState->data['candidate']);
+    public function test_discovery_with_zero_or_one_photo_sends_a_single_photo_with_the_text(): void
+    {
+        $viewer = User::factory()->member(['gender' => 'man'], ['interested_in' => 'women'])->create(['telegram_id' => 7300018]);
+        $one = User::factory()->member(['gender' => 'woman', 'display_name' => 'Ani'], ['interested_in' => 'men'], 1)->create();
+        $this->sendText($viewer, '/search');
+        $this->assertCount(0, $this->telegramCalls('sendMediaGroup'));
+        $photo = $this->telegramCalls('sendPhoto')[0][1];
+        $this->assertStringContainsString('<b>Ani, 25</b>', $photo['caption']);
+        $this->assertStringContainsString('d:report:', json_encode($photo['reply_markup']));
+
+        $this->travel(2)->seconds(); // a press after the card appeared (an earlier one would be a double tap)
+        $this->sendText($viewer, '👎');
+        // (the next profile, if any, follows; here none is left)
+        $none = User::factory()->member(['gender' => 'woman', 'display_name' => 'Gayane'], ['interested_in' => 'men'])->create();
+        $this->photos($none, 0);
+        $this->travel(2)->seconds();
+        $this->sendText($viewer, '❤️');
+        $this->assertTrue(collect(Http::recorded())->contains(fn (array $pair) => str_ends_with($pair[0]->url(), '/sendPhoto') && $pair[0]->isMultipart()),
+            'the default avatar for a profile without photos');
     }
 
     public function test_photos_of_a_blocked_or_hidden_profile_cannot_be_browsed(): void
@@ -432,7 +438,7 @@ class OptionalPhotosTest extends TestCase
         $this->sendText($member, 'hello');
 
         $this->assertNull($member->fresh()->conversationState);
-        $this->assertSent('You have 2 of 6 photos.', $member);
+        $this->assertSent('You have 2 of 3 photos.', $member);
         $this->sendPhoto($member, 'later');
         $this->assertSame(2, $member->profile->photos()->count(), 'a later photo is not added by surprise');
     }

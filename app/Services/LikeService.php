@@ -32,9 +32,13 @@ class LikeService
      *
      * Allowance order: Premium (no free counter, anti-spam ceiling) → the free 20 → purchased extra likes.
      */
-    public function like(User $liker, User $target): LikeResult
+    /**
+     * @param  string|null  $message  💌 a personal message (already validated with ContentFilter::likeMessage):
+     *                                shown to the recipient with the liker's profile, counted like any like
+     */
+    public function like(User $liker, User $target, ?string $message = null): LikeResult
     {
-        return $this->run($liker, $target, false);
+        return $this->run($liker, $target, false, $message);
     }
 
     /**
@@ -47,7 +51,7 @@ class LikeService
         return $this->run($liker, $target, true);
     }
 
-    private function run(User $liker, User $target, bool $super): LikeResult
+    private function run(User $liker, User $target, bool $super, ?string $message = null): LikeResult
     {
         $limit = $this->allowance->limit();
 
@@ -56,7 +60,7 @@ class LikeService
         }
 
         try {
-            $result = $this->attempt($liker, $target, $limit, $super);
+            $result = $this->attempt($liker, $target, $limit, $super, $message);
         } catch (LikeLimitExceeded) {
             // The guarded increment refused: the whole transaction, including the like, was rolled back.
             $result = new LikeResult(LikeResult::LIMIT_REACHED, 0, $limit);
@@ -75,9 +79,9 @@ class LikeService
         return $result;
     }
 
-    private function attempt(User $liker, User $target, int $limit, bool $super): LikeResult
+    private function attempt(User $liker, User $target, int $limit, bool $super, ?string $message): LikeResult
     {
-        return DB::transaction(function () use ($liker, $target, $limit, $super) {
+        return DB::transaction(function () use ($liker, $target, $limit, $super, $message) {
             // Serialises both directions of the pair so simultaneous mutual likes see each other.
             $this->matches->lockPair($liker->id, $target->id);
 
@@ -132,6 +136,7 @@ class LikeService
                 'liked_id' => $target->id,
                 'usage_date' => $usage->usage_date,
                 'is_super' => $super,
+                'message' => $message,
                 'created_at' => now(),
             ]);
 
@@ -144,9 +149,14 @@ class LikeService
             $this->referrals->markActivated($liker);
 
             if ($match?->wasRecentlyCreated) {
+                // The match notification shows the personal message too, if there was one.
                 $this->notifications->matchCreated($match);
             } elseif (! $reverse) {
-                $super ? $this->notifications->superLikeReceived($target, $like) : $this->notifications->likeReceived($target, $like);
+                match (true) {
+                    $super => $this->notifications->superLikeReceived($target, $like),
+                    $message !== null => $this->notifications->likeMessageReceived($target, $like),
+                    default => $this->notifications->likeReceived($target, $like),
+                };
             }
 
             return new LikeResult(

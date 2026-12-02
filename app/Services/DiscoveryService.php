@@ -204,7 +204,8 @@ class DiscoveryService
         }
         if ($prefs->filter_min_photos && $on('filter_min_photos')) {
             $sql .= ' AND p.photos_count >= :f_photos';
-            $bindings['f_photos'] = $prefs->filter_min_photos;
+            // A filter saved when more photos were allowed asks for at most what a profile can now show.
+            $bindings['f_photos'] = min((int) $prefs->filter_min_photos, (int) config('lovmi.profile.max_photos'));
         }
 
         return [$sql, $bindings];

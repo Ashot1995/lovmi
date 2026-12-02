@@ -20,13 +20,17 @@ return [
         'daily_limit' => (int) env('LOVMI_DAILY_LIKE_LIMIT', 20),
         // The calendar day is evaluated in this timezone (reset at 00:00).
         'reset_timezone' => env('LOVMI_LIKE_RESET_TIMEZONE', 'UTC'),
+        // 💌 Like with a personal message: maximum length (the database allows at most 300).
+        'message_max' => 300,
     ],
 
     'profile' => [
         'name_min' => 2,
         'name_max' => 30,
         'bio_max' => 500,
-        'max_photos' => 6,
+        // Shown together as a Telegram album. Profiles that already had more keep them (nothing is deleted);
+        // only the first max_photos are shown, and no more can be added until some are removed.
+        'max_photos' => 3,
         'photo_min_side' => 200,
         'photo_max_bytes' => 10 * 1024 * 1024,
         // Coordinates are rounded to this many decimals before they are stored (2 ≈ 1.1 km).

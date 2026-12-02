@@ -66,4 +66,15 @@ class ProfileCard
     {
         return $profile->photos->first()?->telegram_file_id;
     }
+
+    /**
+     * The photos other members see, in order: at most lovmi.profile.max_photos (older profiles may have more
+     * stored; those are kept but not shown).
+     *
+     * @return list<string>
+     */
+    public function cardPhotos(Profile $profile): array
+    {
+        return $profile->photos->take((int) config('lovmi.profile.max_photos'))->pluck('telegram_file_id')->values()->all();
+    }
 }
