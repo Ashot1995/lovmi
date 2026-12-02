@@ -19,11 +19,11 @@ Run on 2026-12-01, macOS arm64, PHP 8.5.7, PostgreSQL 17.12, Filament 5.12.3:
 
 | | |
 |---|---|
-| Tests | **525** |
-| Passed | 525 |
+| Tests | **575** |
+| Passed | 575 |
 | Failed | 0 |
 | Skipped | 0 |
-| Assertions | 8,932 |
+| Assertions | 9,356 |
 | Duration | ~88 s |
 
 ## What is covered

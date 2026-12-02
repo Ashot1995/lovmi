@@ -678,3 +678,24 @@ Pass 1:
   each 💌, silently.
 
 Each fix has a regression test (`BrowsingKeyboardTest`, `OptionalPhotosTest`).
+
+| Pass | Reviewers | Confirmed issues | Fixed | Counter |
+|---|---|---|---|---|
+| 2 | 1 (whole change) | 2 | 2 | 12 + 2 = **14** |
+
+Pass 2:
+- High (regression from the pass-1 filter fix): removing spaces around every "." made ordinary sentences look
+  like links ("Nice profile. It seems…", "Hi. Am I…", Russian and Armenian sentences after the lookalike
+  mapping) — refusing bios, names and 💌 and counting toward the refusal limit → spaces are joined only in a
+  dotted name followed by "/" ("t . me / x"); TLDs that are common English words removed. 12 disguised
+  contacts are still caught; 15 ordinary EN/RU/HY sentences pass.
+- Low: the widened phone and @ patterns caught "50 000 - 70 000" and "@ home" → at most two separators
+  between digits (runs of spaces collapsed first); "@ word" counts only with 5+ characters.
+- Hardening (suspicions, fixed): no profile is current while a card is being sent (a half-sent card can no
+  longer make the keyboard act on the previous profile); captions are measured in UTF-16 units as Telegram
+  does; Report works on a 💌 card after Block.
+- Design note: when the queue is empty the browsing keyboard stays until 💤 (its buttons look for new
+  profiles again).
+
+**The counter is 14, not 0.** Findings per pass: 7 → 2. This round was stopped after pass 2 (see the final
+report); under the 5 + 1 rule 14 clean passes would still be needed.

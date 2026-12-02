@@ -128,6 +128,9 @@ class DiscoveryHandler
         // A photo caption is limited to 1024 characters; the text under an album can be longer (4096).
         $caption = $this->card->fittedCaption($profile, $ctx->locale(), $distanceKm, $footer, count($this->card->cardPhotos($profile)) >= 2 ? 4096 : 1024);
         $photos = $this->card->cardPhotos($profile);
+        // Until the whole card is in the chat, no profile is current: if a send fails half way (album sent, text
+        // refused), a keyboard press must not act on the previous profile while this one's photos are on screen.
+        $ctx->setState('discovery', 'sending');
 
         if (count($photos) >= 2) {
             $ctx->sendAlbum($photos, ['protect_content' => true]);

@@ -5,12 +5,14 @@ namespace App\Services;
 /** Server-side validation of member-written text. Returns a translation key suffix or null. */
 class ContentFilter
 {
-    private const URL = '~(https?://|www\.|t\.me/|telegram\.me/|wa\.me/|\b[a-z0-9-]{2,}\.(com|net|org|ru|am|io|me|xyz|top|link|site|online|club|info|biz|app|co|cc|tv|ly|gg|de|uk|fr|es|it|us|ua|by|kz|ge|eu|pro|dev|ai)\b)~iu';
+    private const URL = '~(https?://|www\.|t\.me/|telegram\.me/|wa\.me/|\b[a-z0-9-]{2,}\.(com|net|org|ru|am|io|me|xyz|top|link|site|online|club|info|biz|app|co|cc|tv|ly|gg|de|uk|fr|ua|kz|ge|eu|pro|dev)\b)~iu';
 
-    private const HANDLE = '~(^|[^\p{L}\p{N}_])@\s*[A-Za-z0-9_]{4,}~u';
+    // "@handle", or "@ handle" with a space (5+ characters then, so "@ home" or "@ work" stay ordinary words).
+    private const HANDLE = '~(^|[^\p{L}\p{N}_])@(?:[A-Za-z0-9_]{4,}|\s[A-Za-z0-9_]{5,})~u';
 
-    // Nine or more digits, whatever separates them (spaces, dots, dashes, brackets).
-    private const PHONE = '~(\+?\d[\s().-]*){9,}~u';
+    // Nine or more digits separated by at most two characters each (runs of spaces count as one in the
+    // normalised copy), so "099 123 456" is caught and "50 000 - 70 000" is not.
+    private const PHONE = '~(\+?\d[\s().-]{0,2}){9,}~u';
 
     /** Cyrillic and Armenian letters that look like Latin ones (used to hide links and handles). */
     private const LOOKALIKES = [
@@ -83,7 +85,8 @@ class ContentFilter
     /**
      * A detection copy of a text: invisible characters removed (zero-width spaces, joiners), full-width and
      * other compatibility forms folded (NFKC: ＠ → @, ０ → 0), keycap emoji turned into digits, lookalike
-     * letters mapped to Latin, and spaces around "." and "/" removed ("t . me / x" → "t.me/x").
+     * letters mapped to Latin, runs of spaces made single, and spaces removed only in a dotted name followed
+     * by "/" ("t . me / x" → "t.me/x"): an ordinary ". " between sentences is left alone.
      */
     public static function normalize(string $text): string
     {
@@ -93,7 +96,9 @@ class ContentFilter
         }
         $text = strtr($text, self::LOOKALIKES);
 
-        return (string) preg_replace('~\s*([./])\s*~u', '$1', $text);
+        $text = (string) preg_replace('~\s+~u', ' ', $text);
+
+        return (string) preg_replace_callback('~[\w-]+(?:\s*\.\s*[\w-]+)+\s*/~u', fn (array $m) => (string) preg_replace('~\s+~u', '', $m[0]), $text);
     }
 
     public function looksLikeSpam(string $text): bool

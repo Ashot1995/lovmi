@@ -8,13 +8,18 @@ use App\Models\DatingMatch;
 use App\Models\Like;
 use App\Models\Notification;
 use App\Models\Product;
+use App\Models\ProfilePhoto;
 use App\Models\ProfileSkip;
 use App\Models\Report;
 use App\Models\User;
 use App\Monetization\Features;
+use App\Services\ContentFilter;
 use App\Services\DailyLikeAllowance;
 use App\Support\ProfileAttributes;
+use App\Telegram\ProfileCard;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\Factory;
+use Illuminate\Support\Facades\Http;
 use Tests\TestCase;
 
 /** Browsing with the ❤️ 💌 👎 💤 keyboard, and 💌 likes with a personal message. */
@@ -329,5 +334,70 @@ class BrowsingKeyboardTest extends TestCase
         $this->assertLessThanOrEqual(1024, mb_strlen(html_entity_decode(strip_tags($caption))));
         $this->assertStringContainsString('Message text: I really like', $caption);
         $this->assertStringContainsString('…', $caption, 'the description was shortened to make room');
+    }
+
+    /** Regression (round 7, pass 2): ordinary sentences, prices and "@ home" are not mistaken for contact details. */
+    public function test_ordinary_text_is_not_refused_as_contact_details(): void
+    {
+        $filter = app(ContentFilter::class);
+        foreach (['Nice profile. It seems we like the same music', 'Hi. Am I your type?', 'Love travel. By the way…',
+            'Я из Еревана. Со мной не скучно', 'լավ ես. ես էլ', 'Price 50 000 - 70 000', 'I am @ work', 'Born in 1998, 182 cm'] as $text) {
+            $this->assertNull($filter->likeMessage($text), $text);
+            $this->assertNull($filter->bio($text), $text);
+        }
+    }
+
+    /** Regression (round 7, pass 2): if a card is only half sent, the keyboard does not act on the previous profile. */
+    public function test_a_half_sent_card_does_not_leave_the_previous_profile_current(): void
+    {
+        $anna = $this->woman('Anna');
+        $lilit = $this->woman('Lilit');
+        $this->photosFor($anna, 2);
+        $this->photosFor($lilit, 2);
+        $this->sendText($this->viewer, '/search');
+        $first = $this->candidate();
+
+        // The next card's album goes out, but its text is refused.
+        Http::swap(new Factory);
+        $this->fakeTelegram(['telegram.test/*/sendMessage' => Http::response(['ok' => false, 'error_code' => 500, 'description' => 'Internal Server Error'], 500)]);
+        $this->press('👎');
+        $this->assertNull($this->candidate(), 'no profile is current while the card is incomplete');
+
+        $this->fakeTelegram();
+        $this->press('❤️');
+        $this->assertFalse(Like::query()->where('liked_id', User::query()->where('public_id', $first)->value('id'))->exists(), 'the skipped profile is not liked');
+    }
+
+    /** Regression (round 7, pass 2): Report still works on a 💌 card after Block. */
+    public function test_report_works_after_blocking_someone_who_wrote(): void
+    {
+        $anna = $this->woman('Anna');
+        $this->sendText($this->viewer, '/search');
+        $this->press('💌');
+        $this->sendText($this->viewer, 'Hello you');
+        $this->tap($anna, 'l:block:'.$this->viewer->public_id);
+        $this->tap($anna, 'l:report:'.$this->viewer->public_id);
+        $this->tap($anna, 'r:c:harassment');
+
+        $this->assertSame($this->viewer->id, Report::query()->sole()->reported_user_id);
+    }
+
+    /** Regression (round 7, pass 2): captions are measured as Telegram does (UTF-16; an emoji counts as two). */
+    public function test_an_emoji_heavy_caption_fits_in_telegram_units(): void
+    {
+        $profile = $this->viewer->profile;
+        $profile->bio = str_repeat('😀', 500);
+        $caption = app(ProfileCard::class)->fittedCaption($profile, 'en', null, str_repeat('🌸', 300));
+
+        $this->assertLessThanOrEqual(1024, ProfileCard::telegramLength(html_entity_decode(strip_tags($caption))));
+    }
+
+    private function photosFor(User $user, int $count): void
+    {
+        $user->profile->photos()->delete();
+        for ($i = 0; $i < $count; $i++) {
+            ProfilePhoto::query()->create(['profile_id' => $user->profile->id, 'telegram_file_id' => "f{$user->id}-{$i}", 'telegram_file_unique_id' => "u{$user->id}-{$i}", 'position' => $i]);
+        }
+        $user->profile->update(['photos_count' => $count]);
     }
 }

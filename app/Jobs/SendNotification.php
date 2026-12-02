@@ -356,14 +356,18 @@ class SendNotification implements ShouldQueue
         $card = app(ProfileCard::class);
         $build = fn (Profile $p) => $headline."\n\n".$card->caption($p, $locale)."\n\n".$contactLine;
         $caption = $build($profile);
-        $visible = fn (string $html) => mb_strlen(html_entity_decode(strip_tags($html), ENT_QUOTES | ENT_HTML5));
+        $visible = fn (string $html) => ProfileCard::telegramLength(html_entity_decode(strip_tags($html), ENT_QUOTES | ENT_HTML5));
         if ($visible($caption) <= 1024 || blank($profile->bio)) {
             return $caption;
         }
+        // Telegram counts UTF-16 units: the description is cut until the whole caption fits.
         $copy = clone $profile;
         $bio = (string) $profile->bio;
-        $room = max(0, mb_strlen($bio) - ($visible($caption) - 1024) - 1);
-        $copy->bio = $room > 0 ? mb_substr($bio, 0, $room).'…' : null;
+        $chars = mb_str_split($bio);
+        do {
+            array_pop($chars);
+            $copy->bio = $chars === [] ? null : implode('', $chars).'…';
+        } while ($chars !== [] && $visible($build($copy)) > 1024);
 
         return $build($copy);
     }

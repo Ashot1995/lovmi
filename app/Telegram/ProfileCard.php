@@ -60,16 +60,32 @@ class ProfileCard
     public function fittedCaption(Profile $profile, string $locale, ?float $distanceKm = null, ?string $footer = null, int $limit = 1024): string
     {
         $caption = $this->caption($profile, $locale, $distanceKm, $footer);
-        $visible = fn (string $html) => mb_strlen(html_entity_decode(strip_tags($html), ENT_QUOTES | ENT_HTML5));
+        $visible = fn (string $html) => self::telegramLength(html_entity_decode(strip_tags($html), ENT_QUOTES | ENT_HTML5));
         if ($visible($caption) <= $limit || blank($profile->bio)) {
             return $caption;
         }
         $copy = clone $profile;
         $bio = (string) $profile->bio;
-        $room = max(0, mb_strlen($bio) - ($visible($caption) - $limit) - 1);
+        // Shortened by UTF-16 units too (an emoji counts as two), with one unit for the "…".
+        $over = $visible($caption) - $limit + 1;
+        $copy->bio = null;
+        $kept = '';
+        foreach (mb_str_split($bio) as $char) {
+            if (self::telegramLength($kept.$char) > self::telegramLength($bio) - $over) {
+                break;
+            }
+            $kept .= $char;
+        }
+        $room = mb_strlen($kept);
         $copy->bio = $room > 0 ? mb_substr($bio, 0, $room).'…' : null;
 
         return $this->caption($copy, $locale, $distanceKm, $footer);
+    }
+
+    /** Telegram measures message and caption length in UTF-16 code units (an emoji is usually two). */
+    public static function telegramLength(string $text): int
+    {
+        return intdiv(strlen((string) mb_convert_encoding($text, 'UTF-16LE', 'UTF-8')), 2);
     }
 
     /** Coarse distances (≤2, 3, 4, 5, 10, 15, 20 … km) so repeated views cannot pinpoint anyone. */

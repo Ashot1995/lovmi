@@ -148,6 +148,14 @@ class LikesHandler
         $pending = $target !== null && $this->discovery->receivedLikes($user)->where('liker_id', $target->id)->exists();
         $isCurrent = ($ctx->state()?->flow === 'likes') && ($ctx->state()->data['candidate'] ?? null) === $publicId;
 
+        // Reporting someone who wrote to the member stays possible after the like is gone (e.g. blocked first):
+        // a report needs no pending like, only a real account that liked this member.
+        if (! $pending && $action === 'report' && $target !== null && $target->id !== $user->id
+            && $target->status->value !== 'deleted') {
+            app(SafetyHandler::class)->begin($ctx, $target, 'likes');
+
+            return;
+        }
         if (! $pending) {
             $ctx->answer($ctx->t('errors.profile_unavailable'), true);
             $ctx->removeButtons();
