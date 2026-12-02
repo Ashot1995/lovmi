@@ -452,7 +452,7 @@ class SafetyAndPrivacyTest extends TestCase
         $this->assertSent(strip_tags(explode("\n", __('bot.settings.summary', [], 'hy'))[0]), $this->ara);
     }
 
-    public function test_photo_management_reorder_main_remove_and_last_photo_protected(): void
+    public function test_photo_management_reorder_main_remove_and_remove_all(): void
     {
         $user = User::factory()->member(['gender' => 'man'], [], 3)->create();
         $files = fn () => $user->profile->photos()->pluck('telegram_file_id')->all();
@@ -472,10 +472,14 @@ class SafetyAndPrivacyTest extends TestCase
         $this->assertSame(['big-replacement', "file-{$id}-1", 'big-added'], $files());
         $this->assertSame(3, $user->profile->fresh()->photos_count);
 
+        $this->tap($user, 'p:ph:rm:7'); // out of range: nothing removed
+        $this->assertCount(3, $files());
+        // Photos are optional (2026-12-02): every photo can be removed, the last one too.
         $this->tap($user, 'p:ph:rm:0');
         $this->tap($user, 'p:ph:rm:0');
-        $this->tap($user, 'p:ph:rm:0'); // refused: a published profile keeps one photo
-        $this->tap($user, 'p:ph:rm:7'); // out of range
-        $this->assertCount(1, $files());
+        $this->tap($user, 'p:ph:rm:0');
+        $this->assertCount(0, $files());
+        $this->assertSame(0, $user->profile->fresh()->photos_count);
+        $this->assertTrue($user->profile->fresh()->is_complete);
     }
 }

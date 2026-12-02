@@ -15,6 +15,7 @@ use Illuminate\Support\Carbon;
  * @property Carbon $presented_at
  * @property Carbon|null $left_at
  * @property string|null $outcome
+ * @property bool $skipped the member chose "Skip" at this (optional) step
  */
 class RegistrationStepVisit extends Model
 {
@@ -24,6 +25,6 @@ class RegistrationStepVisit extends Model
 
     protected function casts(): array
     {
-        return ['presented_at' => 'datetime', 'left_at' => 'datetime', 'step_index' => 'integer'];
+        return ['presented_at' => 'datetime', 'left_at' => 'datetime', 'step_index' => 'integer', 'skipped' => 'boolean'];
     }
 }

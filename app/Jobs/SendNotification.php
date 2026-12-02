@@ -13,6 +13,7 @@ use App\Services\MatchService;
 use App\Services\Metrics;
 use App\Services\TelegramContact;
 use App\Support\Html;
+use App\Telegram\DefaultAvatar;
 use App\Telegram\Handlers\MatchesHandler;
 use App\Telegram\Keyboard;
 use App\Telegram\ProfileCard;
@@ -130,10 +131,13 @@ class SendNotification implements ShouldQueue
         try {
             // Quiet hours: delivered silently instead of being dropped.
             $extra = ['disable_notification' => $quiet ?: null];
-            isset($message[2])
+            match (true) {
                 // With a photo (the match notification shows the matched person).
-                ? $telegram->sendPhoto($user->telegram_id, $message[2], $message[0], $message[1], $extra + ['protect_content' => true])
-                : $telegram->sendMessage($user->telegram_id, $message[0], $message[1], $extra);
+                isset($message[2]) => $telegram->sendPhoto($user->telegram_id, $message[2], $message[0], $message[1], $extra + ['protect_content' => true]),
+                // A profile card without a photo (photos are optional): the default avatar.
+                ($message[3] ?? false) === true => app(DefaultAvatar::class)->send($telegram, $user->telegram_id, $message[0], $message[1], $extra + ['protect_content' => true]),
+                default => $telegram->sendMessage($user->telegram_id, $message[0], $message[1], $extra),
+            };
         } catch (TelegramApiException $e) {
             if ($notification->type === NotificationType::MatchCreated && TelegramContact::isPrivacyRefusal($e) && ! $this->retriedWithoutLink) {
                 // The partner's privacy settings no longer allow the profile link: re-check their contact
@@ -220,7 +224,7 @@ class SendNotification implements ShouldQueue
             : $hour >= $prefs->quiet_start || $hour < $prefs->quiet_end;
     }
 
-    /** @return array{0: string, 1: array|null, 2?: string|null}|null [text, keyboard, optional photo file id] */
+    /** @return array{0: string, 1: array|null, 2?: string|null, 3?: bool}|null [text, keyboard, optional photo file id, is a profile card (default avatar without a photo)] */
     private function render(Notification $notification, User $user, string $locale, MatchService $matches, DiscoveryService $discovery): ?array
     {
         $payload = $notification->payload ?? [];
@@ -264,6 +268,7 @@ class SendNotification implements ShouldQueue
                     // Free for everyone: no Premium needed to reach or leave a match.
                     Keyboard::inline(MatchesHandler::safetyRows($t, $match->public_id, $url, $profile->display_name)),
                     $profile->photos()->value('telegram_file_id'),
+                    true, // a profile card: the default avatar when there is no photo
                 ];
 
             case NotificationType::Moderation:

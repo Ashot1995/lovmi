@@ -252,8 +252,8 @@ class ModerationActions
     public static function removePhoto(): Action
     {
         return self::make('removePhoto', 'Remove photo', ['profiles.review'], 'danger', Heroicon::OutlinedPhoto)
-            ->visible(fn (Model $record): bool => Access::can('profiles.review') && (static::profile($record)?->photos->count() ?? 0) > 1)
-            ->modalDescription('The photo is deleted and the member is told why. The only photo cannot be removed — reject the profile instead.')
+            ->visible(fn (Model $record): bool => Access::can('profiles.review') && (static::profile($record)?->photos->count() ?? 0) > 0)
+            ->modalDescription('The photo is deleted and the member is told why. Photos are optional: if it is the only one, the profile is shown with the default avatar.')
             ->schema(fn (Model $record): array => [
                 Select::make('photo_id')->label('Photo')->required()->native(false)
                     ->options(self::photoOptions($record)),
@@ -342,8 +342,8 @@ class ModerationActions
     {
         $profile = static::profile($record);
 
-        return $profile !== null && $profile->is_complete && $profile->moderation_status !== $target
-            && ($target !== ModerationStatus::Approved || $profile->photos->isNotEmpty());
+        // Photos are optional (2026-12-02): a profile without one can be approved like any other.
+        return $profile !== null && $profile->is_complete && $profile->moderation_status !== $target;
     }
 
     /** @return array<int, string> */

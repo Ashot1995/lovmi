@@ -11,6 +11,7 @@ use App\Services\TelegramContact;
 use App\Support\Html;
 use App\Telegram\Context;
 use App\Telegram\Keyboard;
+use App\Telegram\PhotoBrowser;
 use App\Telegram\ProfileCard;
 use App\Telegram\TelegramApiException;
 
@@ -153,9 +154,9 @@ class MatchesHandler
                 $profile = $partner->profile->load(['photos', 'city']);
                 $send = function (array $contact) use ($ctx, $profile, $id): void {
                     $footer = $ctx->t('matches.card_footer')."\n".$this->contactLine($ctx, $contact);
-                    $ctx->sendPhoto($this->card->mainPhoto($profile), $this->card->caption($profile, $ctx->locale(), null, $footer), Keyboard::inline([
+                    $ctx->sendCard($this->card->mainPhoto($profile), $this->card->caption($profile, $ctx->locale(), null, $footer), Keyboard::inline([
+                        PhotoBrowser::row($ctx, "m:pv:{$id}", $profile->photos->count()),
                         $contact['url'] ? [['text' => $ctx->t('buttons.open_telegram'), 'url' => $contact['url']]] : [],
-                        $profile->photos->count() > 1 ? [[$ctx->t('buttons.more_photos'), "m:photos:{$id}"]] : [],
                         [[$ctx->t('buttons.unmatch'), "m:unmatch:{$id}"], [$ctx->t('buttons.block'), "m:block:{$id}"]],
                         [[$ctx->t('buttons.report'), "m:report:{$id}"], [$ctx->t('buttons.back'), 'm:list:0']],
                     ]), ['protect_content' => true]);
@@ -178,7 +179,12 @@ class MatchesHandler
 
                 return;
 
-            case 'photos':
+            case 'pv':
+                app(PhotoBrowser::class)->navigate($ctx, $partner->profile, (int) ($args[2] ?? 0), 'm:pv:'.$match->public_id);
+
+                return;
+
+            case 'photos': // buttons on cards sent before in-card browsing
                 $extra = $partner->profile->photos()->get()->skip(1)->pluck('telegram_file_id')->values()->all();
                 if ($extra !== []) {
                     $ctx->sendAlbum($extra, ['protect_content' => true]);

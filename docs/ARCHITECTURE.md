@@ -138,3 +138,12 @@ stats in `App\Filament\Support\RegistrationFunnelStats`) needs `dashboard.view` 
 and `users.view` for the list of registrations. Date, language and country filters are a page form
 (available with `dashboard.view`) applied to the figures and the list. The steps come from `RegistrationFlow::STEPS`, with
 `welcome` in front.
+
+## Photos
+
+Photos are optional (`ProfileService::missingRequirements` no longer lists them; `profiles_complete_check`
+no longer requires `photos_count >= 1`, migration 2026_12_02_000001). `Context::sendCard()` sends a profile card
+with its main photo or `DefaultAvatar`; `PhotoBrowser` adds the ⬅️ · n/N · ➡️ row and changes the card's photo in
+place. The photo step offers "📷 Add photo" (instructions) and "Skip" (recorded on the funnel visit as
+`skipped`). Members add, replace, remove (the last one too), reorder and choose the main photo in
+👤 My profile → 📷 Photos.

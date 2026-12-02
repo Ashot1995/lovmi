@@ -9,6 +9,7 @@ use App\Support\Html;
 use App\Support\ProfileAttributes;
 use App\Telegram\Context;
 use App\Telegram\Keyboard;
+use App\Telegram\PhotoBrowser;
 use App\Telegram\ProfileCard;
 use App\Telegram\TelegramApiException;
 
@@ -22,13 +23,6 @@ class ProfileHandler
         $profile = $user->profile()->with(['photos', 'city'])->first();
         if ($profile === null) {
             app(MenuHandler::class)->show($ctx);
-
-            return;
-        }
-        if ($profile->photos->isEmpty()) {
-            // Should not happen for a published profile, but never leave the member without a way out.
-            $ctx->setState('edit', 'photo_add');
-            $ctx->send($ctx->t('profile.no_photos'));
 
             return;
         }
@@ -49,7 +43,12 @@ class ProfileHandler
         }
         // Sent separately: a 500-character bio plus a moderation note would exceed the 1024-character caption.
         $ctx->send($status, $appealable ? Keyboard::inline([[[$ctx->t('buttons.appeal'), 'ap:start']]]) : null);
-        $ctx->sendPhoto($this->card->mainPhoto($profile), $this->card->caption($profile, $ctx->locale()), Keyboard::inline([
+        if ($profile->photos->isEmpty()) {
+            // Photos are optional: others see the default avatar. A gentle hint, with the way to add one.
+            $ctx->send($ctx->t('profile.no_photos'), Keyboard::inline([[[$ctx->t('buttons.add_photo'), 'p:ph:add:0']]]));
+        }
+        $ctx->sendCard($this->card->mainPhoto($profile), $this->card->caption($profile, $ctx->locale()), Keyboard::inline([
+            PhotoBrowser::row($ctx, 'p:pv', $profile->photos->count()),
             [[$ctx->t('buttons.edit_name'), 'p:e:name'], [$ctx->t('buttons.edit_age'), 'p:e:age']],
             [[$ctx->t('buttons.edit_bio'), 'p:e:bio'], [$ctx->t('buttons.edit_photos'), 'p:photos']],
             [[$ctx->t('buttons.edit_location'), 'p:e:location']],
@@ -74,8 +73,16 @@ class ProfileHandler
             return;
         }
         if ($action === 'photos') {
+            RegistrationFlow::closeAlbum($ctx);
             $ctx->clearState();
             $this->photos($ctx);
+
+            return;
+        }
+        if ($action === 'pv') {
+            // The member's own photos only: the profile comes from the member, never from the button.
+            $profile = $ctx->user->profile()->first();
+            $profile ? app(PhotoBrowser::class)->navigate($ctx, $profile, (int) ($args[1] ?? 0), 'p:pv') : $ctx->answer();
 
             return;
         }
@@ -112,11 +119,8 @@ class ProfileHandler
                 $move[] = [$ctx->t('buttons.photo_later'), "p:ph:down:{$index}"];
             }
             $rows[] = $move;
-            $last = [[$ctx->t('buttons.photo_replace'), "p:ph:rep:{$index}"]];
-            if ($total > 1) {
-                $last[] = [$ctx->t('buttons.photo_remove'), "p:ph:rm:{$index}"];
-            }
-            $rows[] = $last;
+            // Photos are optional: any photo can be removed, the last one too.
+            $rows[] = [[$ctx->t('buttons.photo_replace'), "p:ph:rep:{$index}"], [$ctx->t('buttons.photo_remove'), "p:ph:rm:{$index}"]];
 
             $ctx->sendPhoto(
                 $photo->telegram_file_id,
@@ -127,10 +131,10 @@ class ProfileHandler
 
         $rows = [];
         if ($total < $max) {
-            $rows[] = [[$ctx->t('buttons.photo_add'), 'p:ph:add:0']];
+            $rows[] = [[$ctx->t('buttons.add_photo'), 'p:ph:add:0']];
         }
         $rows[] = [[$ctx->t('buttons.back_to_profile'), 'p:view']];
-        $ctx->send($ctx->t('profile.photos_summary', ['count' => $total, 'max' => $max]), Keyboard::inline($rows));
+        $ctx->send($ctx->t($total === 0 ? 'profile.photos_none' : 'profile.photos_summary', ['count' => $total, 'max' => $max]), Keyboard::inline($rows));
     }
 
     private function photoAction(Context $ctx, string $action, int $index): void
@@ -173,7 +177,7 @@ class ProfileHandler
         };
 
         if (! $done) {
-            $ctx->answer($ctx->t($action === 'rm' ? 'profile.photo_last' : 'errors.expired'), true);
+            $ctx->answer($ctx->t('errors.expired'), true);
 
             return;
         }

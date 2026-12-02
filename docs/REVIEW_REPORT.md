@@ -38,7 +38,7 @@ Severity: H = high, M = medium, L = low. "Test" names the regression test
 |---|---|---|---|---|
 | 1-01 | `/delete` then `/start` escaped a suspension, the under-18 lock, warnings, blocks and open reports (only bans and the like counter followed the person) | Restrictions lived only on the anonymised row; the new row was created fresh | `UserResolver::carryOver` copies suspension, under-18 lock and warnings from earlier rows with the same identity hash and re-points blocks and open reports; deletion keeps blocks *on* the leaver; under-18 identities are retained 365 days | `test_suspension_cannot_be_escaped…`, `test_underage_lock_cannot_be_escaped…`, `test_blocks_and_warnings_follow…` |
 | 1-02 | A rejected profile went straight back into discovery after any trivial edit | Re-review set `rejected → pending`, and pending is visible (post-moderation) | New status `resubmitted`, never visible until approved; queue ordered by `review_requested_at` | `SafetyAndPrivacyTest::test_rejected_profile…`, `test_reordering_photos_of_a_rejected_profile…` |
-| 1-03 | Removing a profile's last photo left a "complete" profile with no photos: match views crashed (`TypeError`), the owner could not reach the photo editor, and it could be re-approved | `removePhoto` faked `photos_count = 1` to satisfy a constraint | The last photo cannot be removed (reject the profile instead); approval requires a photo; `sendPhoto` falls back to text; photo-less owners are sent to "add photo" | `test_last_photo_cannot_be_removed…`, `test_cards_without_a_photo…`, `ReviewRegressionAdminTest::test_approve_is_not_offered…` |
+| 1-03 | Removing a profile's last photo left a "complete" profile with no photos: match views crashed (`TypeError`), the owner could not reach the photo editor, and it could be re-approved | `removePhoto` faked `photos_count = 1` to satisfy a constraint | The last photo cannot be removed (reject the profile instead); approval requires a photo; `sendPhoto` falls back to text; photo-less owners are sent to "add photo". *Superseded 2026-12-02 (Round 6): photos are optional; `photos_count` stays truthful, photo-less cards show the default avatar.* | `test_last_photo_cannot_be_removed…`, `test_cards_without_a_photo…`, `ReviewRegressionAdminTest::test_approve_is_not_offered…` |
 
 ### Medium
 
@@ -578,3 +578,38 @@ member list was found in any pass. Under the 5 + 1 rule, 39 consecutive clean pa
 this round was stopped after pass 5, as Round 4 was. Open design points for the product owner are listed
 under pass 4.
 
+
+---
+
+# Round 6 — optional photos, albums, in-card photo browsing (2026-12-02)
+
+Scope: photos optional (registration "Skip", publish and approve without a photo, the last photo removable),
+default avatar, "📷 Add photo" help (the Bot API has no photo-picker button), albums (one confirmation per
+album), ⬅️ Previous · n/N · Next ➡️ on Discovery / Likes / Matches / own profile / preview cards, funnel
+"skipped" photo steps, translations (en/ru/hy), migration 2026_12_02_000001; tests. UI checked in a rendered
+transcript of the real bot output in all three languages (not in the Telegram app: the local token is the
+production bot's). Counter starts at 5.
+
+| Pass | Reviewers | Confirmed issues | Fixed | Counter |
+|---|---|---|---|---|
+| 1 | 3 (bot flows/albums · browsing/access · data/moderation/funnel) + own | 13 | 13 | 5 + 13 = **18** |
+
+Pass 1:
+- Medium: the rollback's `NOT VALID` constraint is still checked on every later update, so any write to a
+  published photo-less profile would fail after a rollback → the rollback refuses while such profiles exist
+  (no member data changed); docs corrected.
+- Medium: the admin panel still hid "Approve" for photo-less profiles (the service allowed it) → shown; test revised.
+- Medium: a match card whose tg:// profile link Telegram now refuses failed on every Previous/Next → retried
+  without that link.
+- Low: Skip → Back → adding a photo was still counted as skipped → only the last visit to the step counts.
+- Low: after a photo was saved the member stayed in "add photo" mode → text leaves the flow.
+- Low: "Done" (or Skip/leaving) while an album was still arriving sent the leftovers to the next step → the
+  rest of a closed album is ignored quietly.
+- Low: the "Replace" confirmation said "the first photo" when the first one was invalid → accurate wording.
+- Low: "up to 6" ignored existing photos → "you can add N more".
+- Low: an old card kept its browsing row after the owner removed photos → the row is removed on tap.
+- Low: the "1/3" counter sent restriction notices to restricted members → answered silently for everyone.
+- Docs: DATABASE `profiles` row still required a photo; MODERATION overstated re-review on moderator photo
+  removal; REVIEW_REPORT 1-03 marked as superseded.
+
+Each fix has a regression test (`tests/Feature/Bot/OptionalPhotosTest.php`, revised tests elsewhere).

@@ -51,7 +51,17 @@ final class Context
         return $this->deliver(fn () => $this->tg->sendMessage($this->chatId, $text, $markup, $extra));
     }
 
-    /** Without a photo (which a published profile should never lack) the card is sent as text. */
+    /** A profile card: its photo, or the default avatar when the profile has none (photos are optional). */
+    public function sendCard(?string $fileId, string $caption, ?array $markup = null, array $extra = []): ?array
+    {
+        if ($fileId === null || $fileId === '') {
+            return $this->deliver(fn () => app(DefaultAvatar::class)->send($this->tg, $this->chatId, $caption, $markup, $extra));
+        }
+
+        return $this->deliver(fn () => $this->tg->sendPhoto($this->chatId, $fileId, $caption, $markup, $extra));
+    }
+
+    /** Without a photo the message is sent as text (e.g. a sponsored card without an image). */
     public function sendPhoto(?string $fileId, ?string $caption = null, ?array $markup = null, array $extra = []): ?array
     {
         if ($fileId === null || $fileId === '') {

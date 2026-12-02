@@ -81,6 +81,13 @@ class Router
         [$prefix, $args] = $this->parseCallback($ctx->callback['data'] ?? null);
         $user = $ctx->user;
 
+        // A label button (the "1/3" photo counter): nothing to do, for everyone.
+        if (($ctx->callback['data'] ?? null) === 'noop') {
+            $ctx->answer();
+
+            return;
+        }
+
         if ($user->isRestricted() || $user->underage_locked_at !== null) {
             $this->limited($ctx, $command, $prefix, $args);
 
@@ -132,6 +139,12 @@ class Router
             }
             app($route[0])->{$route[1]}($ctx, $argument);
 
+            return;
+        }
+
+        // The rest of an album that was closed (Done, Skip, or a replacement that takes one photo) is ignored
+        // quietly, whatever step the member is at now.
+        if (RegistrationFlow::isIgnoredAlbumPhoto($ctx)) {
             return;
         }
 

@@ -15,6 +15,7 @@
                 <th class="py-2 pe-3">Step</th>
                 <th class="py-2 pe-3 text-right">Reached</th>
                 <th class="py-2 pe-3 text-right">Completed</th>
+                <th class="py-2 pe-3 text-right" title="Chose Skip at an optional step (photos) and moved on">of which skipped</th>
                 <th class="py-2 pe-3 text-right">Did not continue</th>
                 <th class="py-2 pe-3 text-right">of which ongoing / abandoned / ended</th>
                 <th class="py-2 pe-3 text-right">Drop-off</th>
@@ -29,6 +30,7 @@
                     <td class="py-2 pe-3 font-medium">{{ $labels[$row['step']] ?? $row['step'] }}</td>
                     <td class="py-2 pe-3 text-right">{{ $row['reached'] }}</td>
                     <td class="py-2 pe-3 text-right">{{ $row['completed'] }}</td>
+                    <td class="py-2 pe-3 text-right text-gray-500">{{ $row['skipped'] > 0 ? $row['skipped'] : '—' }}</td>
                     <td class="py-2 pe-3 text-right">{{ $row['stopped'] }}</td>
                     <td class="py-2 pe-3 text-right text-gray-500">{{ $row['ongoing'] }} / {{ $row['abandoned'] }} / {{ $row['ended'] }}</td>
                     <td class="py-2 pe-3 text-right {{ $row['dropoff'] >= 20 ? 'text-danger-600 font-semibold' : '' }}">{{ $row['reached'] > 0 ? $row['dropoff'].'%' : '—' }}</td>
@@ -38,6 +40,10 @@
             @endforeach
         </tbody>
     </table>
+    @php($photos = collect($rows)->firstWhere('step', 'photos'))
+    @if ($photos && $photos['skipped'] > 0)
+        <p class="mt-3 text-sm">Photos are optional: <strong>{{ $photos['skipped'] }}</strong> of {{ $photos['completed'] }} who completed the photo step skipped it. They continued registration and are not counted as abandoned.</p>
+    @endif
     @if ($worst && $worst['dropoff'] > 0)
         <p class="mt-3 text-sm">Highest drop-off: <strong>{{ $labels[$worst['step']] ?? $worst['step'] }}</strong> ({{ $worst['dropoff'] }}% of {{ $worst['reached'] }} who reached it did not continue).</p>
     @endif

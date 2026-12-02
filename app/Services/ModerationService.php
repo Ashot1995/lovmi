@@ -194,9 +194,7 @@ class ModerationService
         $this->then($profile, fn () => DB::transaction(function () use ($profile, $admin) {
             $this->lock($profile->user);
             $profile = Profile::query()->lockForUpdate()->findOrFail($profile->id);
-            if (! $profile->photos()->exists()) {
-                throw new ModerationNotAllowed('A profile without photos cannot be approved.');
-            }
+            // Photos are optional: a profile without one is approvable (it is shown with the default avatar).
             $wasHidden = in_array($profile->moderation_status, [ModerationStatus::Rejected, ModerationStatus::Held, ModerationStatus::Resubmitted], true);
             $profile->update(['moderation_status' => ModerationStatus::Approved, 'moderation_note' => null, 'review_requested_at' => null]);
             $action = $this->record($profile->user, $admin, ModerationActionType::ProfileApprove, null);
@@ -218,8 +216,8 @@ class ModerationService
     }
 
     /**
-     * Removes one photo. The last photo of a profile cannot be removed (a published profile always
-     * has a main photo); reject the profile instead, which hides it and asks the member to fix it.
+     * Removes one photo, the last one included (photos are optional; the profile then shows the default
+     * avatar). Removing a photo does not approve or reject the rest of the profile.
      */
     public function removePhoto(ProfilePhoto $photo, AdminUser $admin, string $reason): void
     {
@@ -233,9 +231,6 @@ class ModerationService
                 throw new ModerationNotAllowed('This photo no longer exists.');
             }
             $remaining = $profile->photos()->get()->values();
-            if ($remaining->count() <= 1) {
-                throw new ModerationNotAllowed('This is the only photo. Reject the profile instead.');
-            }
             $photo->delete();
             foreach ($profile->photos()->get()->values() as $position => $other) {
                 ProfilePhoto::query()->whereKey($other->id)->update(['position' => $position]);
@@ -290,7 +285,7 @@ class ModerationService
                 $this->record($user, $admin, ModerationActionType::Restore, 'Appeal accepted.');
             }
             $profile = $user->profile()->first();
-            if ($profile && in_array($profile->moderation_status, [ModerationStatus::Rejected, ModerationStatus::Held, ModerationStatus::Resubmitted], true) && $profile->photos()->exists()) {
+            if ($profile && in_array($profile->moderation_status, [ModerationStatus::Rejected, ModerationStatus::Held, ModerationStatus::Resubmitted], true)) {
                 $profile->update(['moderation_status' => ModerationStatus::Approved, 'moderation_note' => null, 'review_requested_at' => null]);
                 $this->record($user, $admin, ModerationActionType::ProfileApprove, 'Appeal accepted.');
             }

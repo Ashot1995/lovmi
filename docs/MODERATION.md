@@ -43,7 +43,7 @@ The admin queue sorts by priority, then age.
 | Ban | `users.ban` | permanent; identity hash banned, so re-registration stays banned; Premium renewal turned off at Telegram (no automatic refund) |
 | Restore | `users.restore` | lifts suspension/ban; the member returns to the visibility they had chosen (e.g. hidden) |
 | Approve / reject profile | `profiles.review` | rejected profiles are hidden with the reason; an edit sends them back to the queue as *resubmitted* but they stay hidden until approved |
-| Remove photo | `profiles.review` | photo deleted; the only photo cannot be removed — reject the profile instead |
+| Remove photo | `profiles.review` | photo deleted, the member is told why; since 2026-12-02 photos are optional, so the only photo can be removed too (the profile then shows the default avatar) |
 | Assign / resolve / dismiss report | `reports.manage` | — |
 | Accept / reject appeal | `appeals.manage` | accepting restores the account or profile |
 
@@ -88,3 +88,12 @@ window, and a deleted account can still be banned while its identity hash is ret
   the reporter's description.
 - No automated image screening.
 - Moderators cannot contact members except through the action reason text.
+
+## Optional photos (2026-12-02)
+
+Photos are optional. A profile without a photo is shown everywhere with a neutral default avatar
+(`resources/images/default-avatar.png`) and can be approved like any other profile. Photo validation is
+unchanged (real photos only, at least 200 px per side, at most 10 MB, no duplicates, at most 6), and every
+photo change a member makes to a reviewed profile still sends it back to the review queue. A moderator's photo
+removal does not change the review status (as before): the moderator decides in the same step whether to
+approve or reject the rest of the profile.

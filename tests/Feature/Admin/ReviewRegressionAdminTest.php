@@ -100,16 +100,19 @@ class ReviewRegressionAdminTest extends AdminTestCase
             ->assertCanSeeTableRecords([$held->profile, $resubmitted->profile, $pending->profile], inOrder: true);
     }
 
-    public function test_approve_is_not_offered_for_a_profile_without_photos(): void
+    /** Revised 2026-12-02 (photos are optional): a photo-less profile can be approved; there is no photo to remove. */
+    public function test_a_profile_without_photos_can_be_approved_and_has_no_photo_to_remove(): void
     {
         $member = $this->member([], ['moderation_status' => 'rejected']);
         $member->profile->photos()->delete();
+        $member->profile->update(['photos_count' => 0]);
         $this->signIn('moderator');
 
         Livewire::test(ViewMember::class, ['record' => $member->id])
-            ->assertActionHidden('approveProfile')
-            ->assertActionHidden('removePhoto');
-        $this->assertSame(ModerationStatus::Rejected, $member->profile->fresh()->moderation_status);
+            ->assertActionVisible('approveProfile')
+            ->assertActionHidden('removePhoto')
+            ->callAction('approveProfile');
+        $this->assertSame(ModerationStatus::Approved, $member->profile->fresh()->moderation_status);
     }
 
     public function test_like_usage_on_the_dashboard_follows_the_reset_timezone(): void

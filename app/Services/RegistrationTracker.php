@@ -70,6 +70,17 @@ class RegistrationTracker
             ->update(['last_activity_at' => now(), 'updated_at' => now()]));
     }
 
+    /** The member chose "Skip" at an optional step (photos): marked on the visit that is open there. */
+    public function skipped(User $user, string $step): void
+    {
+        if ($user->isMember()) {
+            return;
+        }
+        $this->safely(fn () => RegistrationStepVisit::query()->where('step', $step)->whereNull('left_at')
+            ->whereIn('journey_id', RegistrationJourney::query()->where('user_id', $user->id)->whereNull('completed_at')->whereNull('ended_at')->select('id'))
+            ->update(['skipped' => true]));
+    }
+
     public function completed(User $user): void
     {
         $this->safely(function () use ($user) {

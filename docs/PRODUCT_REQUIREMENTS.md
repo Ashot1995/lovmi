@@ -97,13 +97,13 @@ flow, referral rewards, complaint categories, current like cap, premium features
 
 ### 4.2 Onboarding
 Welcome → language → Terms + Privacy + 18+ confirmation (versions and timestamps stored) → display
-name → age → gender → who to discover → location (shared or country/city) → 1–6 photos →
+name → age → gender → who to discover → location (shared or country/city) → 0–6 photos (optional, "Skip" available) →
 optional bio (≤ 500 chars) → preview → publish. Every step can go back; state is stored in
 PostgreSQL so a restart loses nothing; `/cancel` leaves the flow; `/start` resumes it.
 
 ### 4.3 Discovery
 One card at a time: main photo, name, age, city, approximate distance (if both sides allow),
-bio, like allowance. Buttons: Like, Skip, More photos, Report, Menu.
+bio, like allowance. Buttons: ⬅️ Previous · 1/N · Next ➡️ (with two or more photos; the photo changes in place), Like, Skip, Report, Menu.
 
 Never shown: self, non-active accounts (registering, hidden, suspended, banned, deleted), incomplete
 or rejected profiles, anyone blocked in either direction, already liked, already matched, skipped

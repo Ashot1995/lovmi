@@ -150,7 +150,7 @@ class RegistrationFunnelStats
      * past it or finished), did not continue (= reached − completed, split into ongoing / abandoned / ended),
      * drop-off %, average and median time from showing the question to moving on.
      *
-     * @return list<array{step: string, index: int, reached: int, completed: int, stopped: int, ongoing: int, abandoned: int, ended: int, dropoff: float, avg_seconds: int|null, median_seconds: int|null}>
+     * @return list<array{step: string, index: int, reached: int, completed: int, skipped: int, stopped: int, ongoing: int, abandoned: int, ended: int, dropoff: float, avg_seconds: int|null, median_seconds: int|null}>
      */
     public function steps(): array
     {
@@ -162,7 +162,9 @@ class RegistrationFunnelStats
         $counts = DB::table('registration_step_visits as v')->join('registration_journeys as j', 'j.id', '=', 'v.journey_id')
             ->whereIn('v.journey_id', $journeys)->groupBy('v.step_index')
             ->selectRaw('v.step_index, COUNT(DISTINCT v.journey_id) AS reached,
-                COUNT(DISTINCT v.journey_id) FILTER (WHERE j.furthest_step_index > v.step_index OR j.completed_at IS NOT NULL) AS completed')
+                COUNT(DISTINCT v.journey_id) FILTER (WHERE j.furthest_step_index > v.step_index OR j.completed_at IS NOT NULL) AS completed,
+                COUNT(DISTINCT v.journey_id) FILTER (WHERE v.skipped AND (j.furthest_step_index > v.step_index OR j.completed_at IS NOT NULL)
+                    AND NOT EXISTS (SELECT 1 FROM registration_step_visits l WHERE l.journey_id = v.journey_id AND l.step = v.step AND l.id > v.id)) AS skipped')
             ->get()->keyBy('step_index');
         // Where a registration stopped = the furthest step it reached (going back does not move it).
         $stuck = DB::table('registration_journeys as j')->whereIn('j.id', $journeys)->whereNull('j.completed_at')
@@ -186,9 +188,13 @@ class RegistrationFunnelStats
         foreach (RegistrationTracker::steps() as $i => $step) {
             $r = (int) ($counts->get($i)->reached ?? 0);
             $c = (int) ($counts->get($i)->completed ?? 0);
+            // Of those who completed the step, how many chose "Skip" on their last visit to it (optional steps:
+            // photos; going back and adding a photo after all is not a skip). They moved on: never counted as
+            // "did not continue".
+            $k = (int) ($counts->get($i)->skipped ?? 0);
             $s = $stuck->get($i);
             $rows[] = [
-                'step' => $step, 'index' => $i, 'reached' => $r, 'completed' => $c, 'stopped' => $r - $c,
+                'step' => $step, 'index' => $i, 'reached' => $r, 'completed' => $c, 'skipped' => $k, 'stopped' => $r - $c,
                 'ongoing' => (int) ($s->ongoing ?? 0), 'abandoned' => (int) ($s->abandoned ?? 0), 'ended' => (int) ($s->ended ?? 0),
                 'dropoff' => $r > 0 ? round(100 * ($r - $c) / $r, 1) : 0.0,
                 'avg_seconds' => isset($times[$i]) ? (int) round((float) $times[$i]->avg_s) : null,

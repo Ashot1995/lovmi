@@ -223,7 +223,7 @@ class RegistrationTest extends TestCase
         $this->assertSame('Աննա-Մարիա', $this->user()->profile->display_name);
     }
 
-    public function test_photo_is_required_and_invalid_photos_are_rejected(): void
+    public function test_photos_are_optional_and_invalid_photos_are_rejected(): void
     {
         $this->untilName();
         $this->sendText(self::TG, 'Anna');
@@ -234,8 +234,11 @@ class RegistrationTest extends TestCase
         $this->tap(self::TG, 'reg:c:AM');
         $this->tap(self::TG, 'reg:ct:'.City::query()->value('id'));
 
-        // Finishing without a photo is refused.
-        $this->tap(self::TG, 'reg:pd');
+        // The photo step offers "📷 Add photo" (instructions: bots cannot open the gallery) and "Skip".
+        $keyboard = collect($this->telegramCalls('sendMessage'))->last()[1]['reply_markup']['inline_keyboard'];
+        $this->assertSame(['reg:padd', 'reg:pskip', 'reg:back'], collect($keyboard)->flatten(1)->pluck('callback_data')->all());
+        $this->tap(self::TG, 'reg:padd');
+        $this->assertSent('paperclip');
         $this->assertSame('photos', $this->user()->conversationState->step);
 
         // A document, a tiny image and plain text are not accepted as photos.
@@ -246,8 +249,10 @@ class RegistrationTest extends TestCase
         $this->sendText(self::TG, 'no photo');
         $this->assertSame(0, $this->user()->profile->photos()->count());
 
-        // Publishing is impossible without a photo even by calling the action directly.
-        $this->assertFalse(app(ProfileService::class)->publish($this->user()));
+        // Skipping moves on; the registration can be finished without a photo.
+        $this->tap(self::TG, 'reg:pskip');
+        $this->assertSame('bio', $this->user()->conversationState->step);
+        $this->assertNotContains('photos', app(ProfileService::class)->missingRequirements($this->user()));
     }
 
     public function test_at_most_six_photos_and_no_duplicates(): void

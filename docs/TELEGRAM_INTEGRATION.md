@@ -100,3 +100,21 @@ update types. Details: MONETIZATION.md.
 
 Test environment: `TELEGRAM_TEST_ENVIRONMENT=true` with a bot created on Telegram's test server
 sends requests to `https://api.telegram.org/bot<token>/test/<method>` (free test Stars).
+
+## Photos (2026-12-02)
+
+- **No photo picker button.** The Bot API has no button that opens the gallery or requests a photo
+  (reply keyboards can request only contact, location, poll, users, chat; a Web App is a separate page).
+  "📷 Add photo" therefore explains how to attach photos (📎 → Gallery, several at once, send as photos).
+- **Albums.** Telegram delivers an album as one message per photo with the same `media_group_id` and no count
+  or "last item" marker. Updates of one member are processed one at a time (per-member lock); each photo is
+  validated and saved like a single one, and one confirmation per album is sent and then edited as photos
+  arrive (`RegistrationFlow::photoMessage`, cache key per member and album, 5 minutes). An album sent to
+  "Replace" uses its first photo; the rest is ignored quietly.
+- **Browsing.** Cards with two or more photos carry ⬅️ Previous · n/N · Next ➡️. A tap calls
+  `editMessageMedia` on the card (`App\Telegram\PhotoBrowser`), sending back the card's caption with its
+  entities and keyboard, so the text and the Like/Skip buttons stay; the photo list is read from the database
+  after the handler's own access check (discoverable and not blocked, pending like, active match, own profile).
+- **Default avatar.** A card without a photo is a photo message with the bundled avatar. It is uploaded once
+  (multipart); the returned `file_id` is cached (`lovmi:tg:default_avatar_file_id`) and reused; a file id
+  Telegram rejects is dropped and the image uploaded again.

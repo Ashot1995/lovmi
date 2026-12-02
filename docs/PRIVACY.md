@@ -12,7 +12,7 @@
 | Telegram id | identify the account, deliver messages | never |
 | Telegram @username, or a `tg://user` profile link when there is no username and the member's privacy settings allow it | shown only to the other member of an active mutual match, only after the owner consented to contact sharing (registration step or the gate before /search); re-checked with Telegram at least hourly | only mutual matches, with consent |
 | Telegram language code | initial language suggestion | never |
-| Display name, gender, bio, photos (`file_id` references) | profile | yes |
+| Display name, gender, bio, photos (`file_id` references; optional — without one, a neutral default avatar is shown) | profile | yes |
 | Age (entered as a number, with the day it was entered; profiles created before 2026-11-29 keep their birth date until the member changes their age) | 18+ check, age display and age filters | age only |
 | City / country | discovery | city |
 | Coordinates rounded to 2 decimals (~1 km) | distance filter | approximate distance, if both allow |

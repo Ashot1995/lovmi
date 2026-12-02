@@ -15,6 +15,7 @@ use App\Services\LikeResult;
 use App\Services\LikeService;
 use App\Telegram\Context;
 use App\Telegram\Keyboard;
+use App\Telegram\PhotoBrowser;
 use App\Telegram\ProfileCard;
 
 /** "Who liked me" — free for everyone. */
@@ -94,13 +95,10 @@ class LikesHandler
                 ? $ctx->t('likes.unlimited')
                 : $ctx->t('likes.remaining', ['remaining' => $this->allowance->remaining($user), 'limit' => $limit]));
 
-        $ctx->sendPhoto($this->card->mainPhoto($profile), $this->card->caption($profile, $ctx->locale(), null, $footer), Keyboard::inline([
+        $ctx->sendCard($this->card->mainPhoto($profile), $this->card->caption($profile, $ctx->locale(), null, $footer), Keyboard::inline([
+            PhotoBrowser::row($ctx, "l:pv:{$id}", $profile->photos->count()),
             [[$ctx->t('buttons.like_back'), "l:like:{$id}"], [$ctx->t('buttons.skip'), "l:skip:{$id}"]],
-            array_values(array_filter([
-                $profile->photos->count() > 1 ? [$ctx->t('buttons.more_photos'), "l:photos:{$id}"] : null,
-                [$ctx->t('buttons.block'), "l:block:{$id}"],
-                [$ctx->t('buttons.report'), "l:report:{$id}"],
-            ])),
+            [[$ctx->t('buttons.block'), "l:block:{$id}"], [$ctx->t('buttons.report'), "l:report:{$id}"]],
             [[$ctx->t('buttons.menu'), 'menu:main']],
         ]), ['protect_content' => true]);
 
@@ -190,7 +188,12 @@ class LikesHandler
                 $ctx->answer($ctx->t('safety.blocked'), true);
                 break;
 
-            case 'photos':
+            case 'pv':
+                app(PhotoBrowser::class)->navigate($ctx, $target->profile, (int) ($args[2] ?? 0), "l:pv:{$publicId}");
+
+                return;
+
+            case 'photos': // buttons on cards sent before in-card browsing
                 $extra = $target->profile->photos->skip(1)->pluck('telegram_file_id')->values()->all();
                 $ctx->answer($extra === [] ? $ctx->t('discovery.no_more_photos') : null);
                 if ($extra !== []) {

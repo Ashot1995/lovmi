@@ -43,7 +43,7 @@ erDiagram
 | Table | Purpose | Notable constraints |
 |---|---|---|
 | `users` | Telegram member account | `telegram_id` partial unique index (`WHERE telegram_id IS NOT NULL`, null after deletion — partial so clearing it never takes a key-level lock); `public_id`, `referral_code` unique; status CHECK |
-| `profiles` | Public profile, one per user | `user_id` unique; `age_years` + `age_set_on` (entered age, 18–100; current age = age_years + full years since age_set_on) or, for profiles created before 2026-11-29, `birth_date` (CHECK ≥ 18 years before publication); CHECK complete ⇒ name, age or birth date, gender, country, ≥1 photo; CHECK bio ≤ 500; lat/lng ranges |
+| `profiles` | Public profile, one per user | `user_id` unique; `age_years` + `age_set_on` (entered age, 18–100; current age = age_years + full years since age_set_on) or, for profiles created before 2026-11-29, `birth_date` (CHECK ≥ 18 years before publication); CHECK complete ⇒ name, age or birth date, gender, country (a photo is optional since 2026-12-02); CHECK bio ≤ 500; lat/lng ranges |
 | `profile_photos` | Telegram `file_id`s | unique `(profile_id, file_unique_id)`; position 0–5 |
 | `user_preferences` | Who to discover | CHECK 18 ≤ min ≤ max ≤ 99; distance 1–20000 or null |
 | `notification_preferences` | Switches, quiet hours, time zone | CHECK quiet hours valid |
@@ -153,3 +153,12 @@ conversation state (their current step). Their earlier steps, when each step was
 spent per step were never stored, so those columns stay NULL, no visits are created, and backfilled
 rows are excluded from the per-step table. Abandoned registrations already pruned before
 2026-12-01, and accounts that only saw the welcome message, cannot be recovered.
+
+## Optional photos (migration 2026_12_02_000001, additive)
+
+`profiles_complete_check` no longer requires `photos_count >= 1` (every other requirement is unchanged; no
+profile or photo is modified). `registration_step_visits.skipped` (boolean, default false) marks "Skip" at the
+photo step, so the funnel shows skipped photo steps separately from abandoned registrations. Rollback restores
+the old rule and refuses while published profiles without a photo exist (PostgreSQL would reject every later
+update of them, and the older code expects a photo); they must be resolved first. It changes no member data.
+

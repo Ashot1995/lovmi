@@ -286,14 +286,14 @@ class ProfileService
         }
     }
 
-    /** Returns false when the last photo of a published profile would be removed. */
+    /** Returns false when there is no photo at $index. Photos are optional: the last one can be removed too. */
     public function removePhoto(Profile $profile, int $index): bool
     {
         return DB::transaction(function () use ($profile, $index) {
             $profile = Profile::query()->lockForUpdate()->findOrFail($profile->id);
             $photos = $profile->photos()->get()->values();
             $photo = $photos->get($index);
-            if ($photo === null || ($profile->is_complete && $photos->count() <= 1)) {
+            if ($photo === null) {
                 return false;
             }
             $photo->delete();
@@ -348,9 +348,7 @@ class ProfileService
         if (blank($prefs?->interested_in)) {
             $missing[] = 'interest';
         }
-        if (($profile?->photos()->count() ?? 0) < 1) {
-            $missing[] = 'photos';
-        }
+        // Photos are optional: a profile without one is shown with the default avatar.
         // Matches meet on Telegram: a reachable contact and consent to share it are required.
         if ($user->contact_consent_at === null || $user->contact_method === null) {
             $missing[] = 'contact';

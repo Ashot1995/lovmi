@@ -5,7 +5,6 @@ namespace Tests\Feature\Bot;
 use App\Enums\ModerationStatus;
 use App\Enums\ReportCategory;
 use App\Enums\UserStatus;
-use App\Exceptions\ModerationNotAllowed;
 use App\Jobs\ProcessTelegramUpdate;
 use App\Jobs\SendNotification;
 use App\Models\AccountDeletionRequest;
@@ -140,20 +139,21 @@ class ReviewRegressionTest extends TestCase
         $this->assertNull(app(DiscoveryService::class)->next($this->anna->fresh(['profile', 'preferences'])));
     }
 
-    // R1-03 The last photo cannot be removed by a moderator; approval needs a photo
-    public function test_last_photo_cannot_be_removed_and_views_stay_safe(): void
+    // R1-03 (revised 2026-12-02: photos are optional) A moderator can remove the last photo; the profile stays
+    // published and approvable, and is shown with the default avatar.
+    public function test_moderator_can_remove_the_last_photo_and_approve_a_profile_without_photos(): void
     {
         $photo = $this->anna->profile->photos()->first();
 
-        $this->expectException(ModerationNotAllowed::class);
-        try {
-            app(ModerationService::class)->removePhoto($photo, $this->admin(), 'x');
-        } finally {
-            $this->assertSame(1, $this->anna->profile->photos()->count());
-        }
+        app(ModerationService::class)->removePhoto($photo, $this->admin(), 'x');
+
+        $profile = $this->anna->profile->fresh();
+        $this->assertSame([0, 0, true], [$profile->photos()->count(), $profile->photos_count, $profile->is_complete]);
+        app(ModerationService::class)->approveProfile($profile, $this->admin());
+        $this->assertSame(ModerationStatus::Approved, $profile->fresh()->moderation_status);
     }
 
-    public function test_cards_without_a_photo_are_sent_as_text_instead_of_failing(): void
+    public function test_cards_without_a_photo_show_the_default_avatar(): void
     {
         app(LikeService::class)->like($this->ara, $this->anna);
         app(LikeService::class)->like($this->anna, $this->ara);

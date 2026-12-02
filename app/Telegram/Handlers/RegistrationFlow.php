@@ -16,7 +16,10 @@ use App\Support\Html;
 use App\Support\ProfileAttributes;
 use App\Telegram\Context;
 use App\Telegram\Keyboard;
+use App\Telegram\PhotoBrowser;
 use App\Telegram\ProfileCard;
+use App\Telegram\TelegramApiException;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -179,14 +182,32 @@ class RegistrationFlow
                 return;
 
             case 'pd':
+            case 'pskip':
                 if ($step === 'photos') {
-                    if ($this->profile($ctx)->photos()->count() < 1) {
-                        $ctx->answer($ctx->t('registration.photo_required'), true);
-
-                        return;
+                    // Photos are optional. "Skip" with no photo is recorded for the registration funnel, so a
+                    // skipped photo step is never mistaken for a registration abandoned there.
+                    if ($this->profile($ctx)->photos()->count() < 1 && $isRegistration) {
+                        app(RegistrationTracker::class)->skipped($user, 'photos');
                     }
+                    self::closeAlbum($ctx);
                     $ctx->removeButtons();
                     $this->advance($ctx);
+                }
+
+                return;
+
+            case 'padd':
+                // Telegram has no button that opens the photo picker: explain how to send photos instead.
+                if (in_array($step, ['photos', 'photo_add', 'photo_replace'], true)) {
+                    $ctx->answer();
+                    $ctx->send($ctx->t('photos.how_to_send', ['max' => config('lovmi.profile.max_photos')]));
+                }
+
+                return;
+
+            case 'pv':
+                if ($step === 'preview' && ($profile = $ctx->user->profile()->first())) {
+                    app(PhotoBrowser::class)->navigate($ctx, $profile, (int) $arg, 'reg:pv');
                 }
 
                 return;
@@ -354,8 +375,21 @@ class RegistrationFlow
 
                 return;
 
-            case 'photos':
             case 'photo_add':
+                // Text instead of a photo while adding photos: the member has moved on. Leave the add flow
+                // (so later photos are never added by surprise) and show the photo manager.
+                if (! isset($ctx->message['photo']) && $text !== null) {
+                    self::closeAlbum($ctx);
+                    $ctx->clearState();
+                    app(ProfileHandler::class)->photos($ctx);
+
+                    return;
+                }
+                $this->photoMessage($ctx, $state->step, $state->data);
+
+                return;
+
+            case 'photos':
             case 'photo_replace':
                 $this->photoMessage($ctx, $state->step, $state->data);
 
@@ -450,20 +484,31 @@ class RegistrationFlow
 
             case 'photos':
                 $count = $this->profile($ctx)->photos()->count();
+                $max = (int) config('lovmi.profile.max_photos');
                 $rows = [];
+                if ($count < $max) {
+                    $rows[] = [[$ctx->t('buttons.add_photo'), 'reg:padd']];
+                }
                 if ($count >= 1) {
                     $rows[] = [[$ctx->t('buttons.photos_done'), 'reg:pd']];
                     if ($isRegistration) {
                         $rows[] = [[$ctx->t('buttons.remove_last_photo'), 'reg:prm']];
                     }
+                } else {
+                    $rows[] = [[$ctx->t('buttons.skip_photos'), 'reg:pskip']];
                 }
                 $rows[] = $back;
-                $ctx->send($p($progress.$ctx->t('registration.photos', ['count' => $count, 'max' => config('lovmi.profile.max_photos')])), Keyboard::inline($rows));
+                $ctx->send($p($progress.$ctx->t('registration.photos', ['count' => $count, 'max' => $max])), Keyboard::inline($rows));
                 break;
 
             case 'photo_add':
+                $left = max(0, (int) config('lovmi.profile.max_photos') - $this->profile($ctx)->photos()->count());
+                $ctx->send($p($ctx->t('profile.send_photos', ['left' => $left])),
+                    Keyboard::inline([[[$ctx->t('buttons.add_photo'), 'reg:padd']], [[$ctx->t('buttons.back_to_photos'), 'p:photos']]]));
+                break;
+
             case 'photo_replace':
-                $ctx->send($p($ctx->t('profile.send_photo')), Keyboard::inline([$back]));
+                $ctx->send($p($ctx->t('profile.send_photo')), Keyboard::inline([[[$ctx->t('buttons.add_photo'), 'reg:padd']], [[$ctx->t('buttons.back_to_photos'), 'p:photos']]]));
                 break;
 
             case 'bio':
@@ -606,6 +651,7 @@ class RegistrationFlow
     private function photoMessage(Context $ctx, string $step, array $data): void
     {
         $message = $ctx->message ?? [];
+        $group = is_string($message['media_group_id'] ?? null) ? $message['media_group_id'] : null;
 
         if (! isset($message['photo']) || ! is_array($message['photo'])) {
             $ctx->send($ctx->t(isset($message['document']) || isset($message['video']) || isset($message['animation'])
@@ -615,27 +661,119 @@ class RegistrationFlow
         }
 
         $profile = $this->profile($ctx);
-        $result = $this->profiles->addPhoto($profile, $message['photo'], $step === 'photo_replace' ? (int) ($data['index'] ?? 0) : null);
-
-        if ($result !== 'added') {
-            $ctx->send($ctx->t('validation.photo_'.$result, ['max' => config('lovmi.profile.max_photos'), 'min' => config('lovmi.profile.photo_min_side')]));
-
-            return;
-        }
-
-        if ($step !== 'photos') {
-            $ctx->clearState();
-            app(ProfileHandler::class)->photos($ctx, $ctx->t('profile.photo_saved'));
-
-            return;
-        }
-
-        $count = $profile->photos()->count();
         $max = (int) config('lovmi.profile.max_photos');
-        $ctx->send(
-            $ctx->t($count >= $max ? 'registration.photo_added_full' : 'registration.photo_added', ['count' => $count, 'max' => $max]),
-            Keyboard::inline([[[$ctx->t('buttons.photos_done'), 'reg:pd']]]),
-        );
+
+        if ($step === 'photo_replace') {
+            $result = $this->profiles->addPhoto($profile, $message['photo'], (int) ($data['index'] ?? 0));
+            if ($result !== 'added') {
+                $ctx->send($ctx->t('validation.photo_'.$result, ['max' => $max, 'min' => config('lovmi.profile.photo_min_side')]));
+
+                return;
+            }
+            if ($group !== null) {
+                // A replacement takes one photo: the rest of an album sent here is ignored, not added.
+                Cache::put(self::albumKey($ctx, $group).':ignore', true, now()->addMinutes(5));
+            }
+            $ctx->clearState();
+            app(ProfileHandler::class)->photos($ctx, $ctx->t($group !== null ? 'photos.replaced_first_of_album' : 'profile.photo_saved'));
+
+            return;
+        }
+
+        $result = $this->profiles->addPhoto($profile, $message['photo']);
+        $count = $profile->photos()->count();
+        $done = $step === 'photos' ? 'reg:pd' : 'p:photos';
+        $rows = [];
+        if ($count < $max) {
+            $rows[] = [[$ctx->t('buttons.add_photo'), 'reg:padd']];
+        }
+        if ($count >= 1) {
+            $rows[] = [[$ctx->t('buttons.photos_done'), $done]];
+        }
+
+        if ($group === null) {
+            // A single photo: confirm it, or say why it was not added (the step stays open for another try).
+            if ($result !== 'added') {
+                $ctx->send($ctx->t('validation.photo_'.$result, ['max' => $max, 'min' => config('lovmi.profile.photo_min_side')]),
+                    $count >= 1 ? Keyboard::inline($rows) : null);
+
+                return;
+            }
+            $ctx->send($this->photoReceipt($ctx, ['added' => 1, 'failed' => []], $count, $max), Keyboard::inline($rows));
+
+            return;
+        }
+
+        // An album arrives as one message per photo (same media_group_id, no "last photo" marker): one
+        // confirmation per album, updated as each photo is saved.
+        $key = self::albumKey($ctx, $group);
+        Cache::put('lovmi:album:last:'.$ctx->user->id, $group, now()->addMinutes(5));
+        $receipt = Cache::get($key, ['added' => 0, 'failed' => [], 'message_id' => null]);
+        if ($result === 'added') {
+            $receipt['added']++;
+        } else {
+            $receipt['failed'][$result] = ($receipt['failed'][$result] ?? 0) + 1;
+        }
+        $text = $this->photoReceipt($ctx, $receipt, $count, $max);
+        $edited = false;
+        if ($receipt['message_id'] !== null) {
+            try {
+                $ctx->tg->editText($ctx->chatId, (int) $receipt['message_id'], $text, Keyboard::inline($rows));
+                $edited = true;
+            } catch (TelegramApiException $e) {
+                if (! $e->isStaleInteraction()) {
+                    throw $e;
+                }
+                $edited = str_contains(strtolower($e->description), 'not modified');
+            }
+        }
+        if (! $edited) {
+            $sent = $ctx->send($text, Keyboard::inline($rows));
+            $receipt['message_id'] = $sent['message_id'] ?? null;
+        }
+        Cache::put($key, $receipt, now()->addMinutes(5));
+    }
+
+    /** @param  array{added: int, failed: array<string, int>}  $receipt */
+    private function photoReceipt(Context $ctx, array $receipt, int $count, int $max): string
+    {
+        $lines = [];
+        if ($receipt['added'] > 0) {
+            $lines[] = $ctx->t('photos.added', ['added' => $receipt['added'], 'count' => $count, 'max' => $max]);
+        }
+        foreach ($receipt['failed'] as $reason => $times) {
+            $lines[] = '⚠️ '.$ctx->t('validation.photo_'.$reason, ['max' => $max, 'min' => config('lovmi.profile.photo_min_side')])
+                .($times > 1 ? ' (×'.$times.')' : '');
+        }
+        $lines[] = '';
+        $lines[] = $ctx->t($count >= $max ? 'photos.full' : 'photos.send_more_or_done');
+
+        return implode("\n", $lines);
+    }
+
+    public static function albumKey(Context $ctx, string $group): string
+    {
+        return 'lovmi:album:'.$ctx->user->id.':'.substr(sha1($group), 0, 16);
+    }
+
+    /**
+     * "Done", "Skip" or leaving while an album is still arriving: its remaining photos are ignored quietly
+     * instead of reaching the next step (or being added after the member finished).
+     */
+    public static function closeAlbum(Context $ctx): void
+    {
+        $group = Cache::pull('lovmi:album:last:'.$ctx->user->id);
+        if (is_string($group)) {
+            Cache::put(self::albumKey($ctx, $group).':ignore', true, now()->addMinutes(5));
+        }
+    }
+
+    /** Photos of an album that was closed (Done, Skip, leaving, or a replacement that took one photo). */
+    public static function isIgnoredAlbumPhoto(Context $ctx): bool
+    {
+        $group = $ctx->message['media_group_id'] ?? null;
+
+        return is_string($group) && isset($ctx->message['photo']) && Cache::has(self::albumKey($ctx, $group).':ignore');
     }
 
     private function preview(Context $ctx): void
@@ -656,9 +794,10 @@ class RegistrationFlow
             app(RegistrationTracker::class)->presented($ctx->user, 'preview');
         }
         $ctx->send($ctx->t('registration.preview_intro'));
-        $ctx->sendPhoto($this->card->mainPhoto($profile), $this->card->caption($profile, $ctx->locale()));
-        if ($profile->photos->count() > 1) {
-            $ctx->send($ctx->t('registration.preview_more_photos', ['count' => $profile->photos->count() - 1]));
+        $ctx->sendCard($this->card->mainPhoto($profile), $this->card->caption($profile, $ctx->locale()),
+            Keyboard::inline([PhotoBrowser::row($ctx, 'reg:pv', $profile->photos->count())]));
+        if ($profile->photos->isEmpty()) {
+            $ctx->send($ctx->t('registration.preview_no_photo'));
         }
         $ctx->send($ctx->t('registration.preview_question'), Keyboard::inline([
             [[$ctx->t('buttons.publish'), 'reg:publish']],

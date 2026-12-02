@@ -48,7 +48,11 @@ class TelegramClient
                     $request = $request->attach($field, $file['contents'], $file['filename']);
                 }
                 $response = $request->post($url, array_map(
-                    fn ($value) => is_array($value) ? json_encode($value, JSON_UNESCAPED_UNICODE) : $value,
+                    fn ($value) => match (true) {
+                        is_array($value) => json_encode($value, JSON_UNESCAPED_UNICODE),
+                        is_bool($value) => $value ? 'true' : 'false',
+                        default => $value,
+                    },
                     $params,
                 ));
             } else {

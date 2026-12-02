@@ -19,6 +19,7 @@ use App\Services\LikeService;
 use App\Services\Metrics;
 use App\Telegram\Context;
 use App\Telegram\Keyboard;
+use App\Telegram\PhotoBrowser;
 use App\Telegram\ProfileCard;
 
 class DiscoveryHandler
@@ -86,6 +87,8 @@ class DiscoveryHandler
 
         $features = app(Features::class);
         $rows = [
+            // ⬅️ Previous · 1/3 · Next ➡️ (only with two or more photos): changes the photo on this card.
+            PhotoBrowser::row($ctx, "d:pv:{$id}", $profile->photos->count()),
             [[$ctx->t('buttons.like'), "d:like:{$id}"], [$ctx->t('buttons.skip'), "d:skip:{$id}"]],
             array_values(array_filter([
                 // Also when the feature is off: Super Likes already bought stay usable.
@@ -93,14 +96,11 @@ class DiscoveryHandler
                     ? [$ctx->t('buttons.super_like'), "d:super:{$id}"] : null,
                 app(UndoService::class)->available($user) ? [$ctx->t('buttons.undo'), 'd:undo'] : null,
             ])),
-            array_values(array_filter([
-                $profile->photos->count() > 1 ? [$ctx->t('buttons.more_photos'), "d:photos:{$id}"] : null,
-                [$ctx->t('buttons.report'), "d:report:{$id}"],
-            ])),
+            [[$ctx->t('buttons.report'), "d:report:{$id}"]],
             [[$ctx->t('buttons.menu'), 'menu:main']],
         ];
 
-        $sent = $ctx->sendPhoto(
+        $sent = $ctx->sendCard(
             $this->card->mainPhoto($profile),
             $this->card->caption($profile, $ctx->locale(), $distanceKm, $footer),
             Keyboard::inline($rows),
@@ -223,7 +223,17 @@ class DiscoveryHandler
 
                 return;
 
-            case 'photos':
+            case 'pv':
+                if (! $this->eligibility->isDiscoverable($target) || $this->blocks->existsBetween($user->id, $target->id)) {
+                    $ctx->answer($ctx->t('errors.profile_unavailable'), true);
+
+                    return;
+                }
+                app(PhotoBrowser::class)->navigate($ctx, $target->profile, (int) ($args[2] ?? 0), "d:pv:{$publicId}");
+
+                return;
+
+            case 'photos': // buttons on cards sent before in-card browsing
                 if (! $this->eligibility->isDiscoverable($target) || $this->blocks->existsBetween($user->id, $target->id)) {
                     $ctx->answer($ctx->t('errors.profile_unavailable'), true);
 
