@@ -50,7 +50,7 @@ class PhotoBrowser
     public function navigate(Context $ctx, Profile $profile, int $index, string $base): void
     {
         // Only the photos other members see (older profiles may keep more than the current maximum).
-        $photos = $profile->photos()->get()->take((int) config('lovmi.profile.max_photos'))->values();
+        $photos = $profile->photos()->limit((int) config('lovmi.profile.max_photos'))->get()->values();
         $count = $photos->count();
         $message = $ctx->callback['message'] ?? null;
         $messageId = $ctx->callbackMessageId();
