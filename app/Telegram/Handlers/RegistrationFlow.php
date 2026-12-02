@@ -768,12 +768,25 @@ class RegistrationFlow
         }
     }
 
-    /** Photos of an album that was closed (Done, Skip, leaving, or a replacement that took one photo). */
+    /**
+     * Photos of an album that was closed (Done, Skip, or a replacement that took one photo), or of the album the
+     * member was uploading that arrive after they left the photo step by any other way (Back, a command, the
+     * menu): ignored quietly instead of reaching another step.
+     */
     public static function isIgnoredAlbumPhoto(Context $ctx): bool
     {
         $group = $ctx->message['media_group_id'] ?? null;
+        if (! is_string($group) || ! isset($ctx->message['photo'])) {
+            return false;
+        }
+        if (Cache::has(self::albumKey($ctx, $group).':ignore')) {
+            return true;
+        }
+        $state = $ctx->state();
+        $atPhotoStep = $state !== null && in_array($state->flow, ['registration', 'edit'], true)
+            && in_array($state->step, ['photos', 'photo_add', 'photo_replace'], true);
 
-        return is_string($group) && isset($ctx->message['photo']) && Cache::has(self::albumKey($ctx, $group).':ignore');
+        return ! $atPhotoStep && Cache::get('lovmi:album:last:'.$ctx->user->id) === $group;
     }
 
     private function preview(Context $ctx): void

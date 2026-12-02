@@ -613,3 +613,16 @@ Pass 1:
   removal; REVIEW_REPORT 1-03 marked as superseded.
 
 Each fix has a regression test (`tests/Feature/Bot/OptionalPhotosTest.php`, revised tests elsewhere).
+
+| Pass | Reviewers | Confirmed issues | Fixed | Counter |
+|---|---|---|---|---|
+| 2 | 1 (whole change) | 2 | 2 | 18 + 2 = **20** |
+
+Pass 2:
+- Low: leaving the photo step by Back, a command or the menu while an album was still arriving sent the
+  leftovers to the new step (duplicate prompts or "not understood") → photos of the album being uploaded are
+  ignored once the member is no longer at a photo step.
+- Low: removing the stale browsing row from a match card failed when Telegram refused the card's tg:// link
+  → retried without the link.
+- Hardening (suspicion, not confirmed): a link removed on retry no longer leaves an empty keyboard row.
+

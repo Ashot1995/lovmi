@@ -33,6 +33,13 @@ class PhotoBrowser
         ];
     }
 
+    /** The keyboard without tg:// profile links (rows left empty are dropped: Telegram expects none). */
+    private static function withoutProfileLinks(array $rows): array
+    {
+        return array_values(array_filter(array_map(fn ($row) => array_values(array_filter((array) $row,
+            fn ($button) => ! str_starts_with((string) (is_array($button) ? ($button['url'] ?? '') : ''), 'tg://'))), $rows)));
+    }
+
     private static function isNavRow(mixed $row, string $base): bool
     {
         return collect((array) $row)->contains(fn ($button) => is_array($button)
@@ -56,8 +63,15 @@ class PhotoBrowser
         if ($count < 2) {
             // The owner removed photos since the card was sent: the browsing row goes, the rest stays.
             $ctx->answer($ctx->t('discovery.no_more_photos'));
-            $ctx->tg->editReplyMarkup($ctx->chatId, $messageId, ['inline_keyboard' => array_values(array_filter(
-                $rows, fn ($row) => ! self::isNavRow($row, $base)))]);
+            $rows = array_values(array_filter($rows, fn ($row) => ! self::isNavRow($row, $base)));
+            try {
+                $ctx->tg->editReplyMarkup($ctx->chatId, $messageId, ['inline_keyboard' => $rows]);
+            } catch (TelegramApiException $e) {
+                if (! TelegramContact::isPrivacyRefusal($e)) {
+                    throw $e;
+                }
+                $ctx->tg->editReplyMarkup($ctx->chatId, $messageId, ['inline_keyboard' => self::withoutProfileLinks($rows)]);
+            }
 
             return;
         }
@@ -99,8 +113,7 @@ class PhotoBrowser
                 }
                 // The person's privacy settings no longer allow their tg:// profile link (match cards): the card
                 // keeps every other button and loses only that link, as when a card is first sent.
-                $edit(array_map(fn ($row) => array_values(array_filter((array) $row,
-                    fn ($button) => ! str_starts_with((string) ($button['url'] ?? ''), 'tg://'))), $rows));
+                $edit(self::withoutProfileLinks($rows));
             }
         } catch (TelegramApiException $e) {
             if (! $e->isStaleInteraction()) {

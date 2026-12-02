@@ -393,6 +393,7 @@ class OptionalPhotosTest extends TestCase
         $this->assertSame('file-1', $retry['media']['media']);
         $this->assertStringNotContainsString('tg://', json_encode($retry['reply_markup'], JSON_UNESCAPED_SLASHES));
         $this->assertStringContainsString('m:unmatch:', json_encode($retry['reply_markup']));
+        $this->assertNotContains([], $retry['reply_markup']['inline_keyboard'], 'no empty row is left behind');
     }
 
     /** Regression (round 6, pass 1): after the owner removed photos, an old card loses its browsing row. */
@@ -465,5 +466,65 @@ class OptionalPhotosTest extends TestCase
         $this->assertSame(['big-s2'], $member->profile->photos()->pluck('telegram_file_id')->all());
         $this->assertSent('too small', $member);
         $this->assertSent('Only one photo of the album was used; the others were not added.', $member);
+    }
+
+    /** Regression (round 6, pass 2): Back while an album is arriving: the leftovers do not reach the previous step. */
+    public function test_back_in_the_middle_of_an_album_ignores_the_rest_quietly(): void
+    {
+        $this->untilPhotos();
+        $this->albumPhoto(self::TG, 'album-8', 'k1');
+        $this->tap(self::TG, 'reg:back');
+        $this->assertSame('location', $this->user()->conversationState->step);
+        $sent = count($this->telegramCalls('sendMessage'));
+
+        $this->albumPhoto(self::TG, 'album-8', 'k2');
+        $this->albumPhoto(self::TG, 'album-8', 'k3');
+
+        $this->assertCount($sent, $this->telegramCalls('sendMessage'));
+        $this->assertSame(1, $this->user()->profile->photos()->count());
+    }
+
+    /** Regression (round 6, pass 2): a command while an album is arriving: the leftovers are not answered as "not understood". */
+    public function test_a_command_in_the_middle_of_an_album_ignores_the_rest_quietly(): void
+    {
+        $member = User::factory()->member([], [], 1)->create(['telegram_id' => 7300016]);
+        $this->tap($member, 'p:ph:add:0');
+        $this->albumPhoto($member, 'album-9', 'n1');
+        $this->sendText($member, '/profile');
+        $sent = count($this->telegramCalls('sendMessage')) + count($this->telegramCalls('sendPhoto'));
+
+        $this->albumPhoto($member, 'album-9', 'n2');
+
+        $this->assertSame($sent, count($this->telegramCalls('sendMessage')) + count($this->telegramCalls('sendPhoto')));
+        $this->assertSame(2, $member->profile->photos()->count());
+        // A new album later is handled normally.
+        $this->tap($member, 'p:ph:add:0');
+        $this->albumPhoto($member, 'album-10', 'n3');
+        $this->assertSame(3, $member->profile->photos()->count());
+    }
+
+    /** Regression (round 6, pass 2): removing the stale browsing row survives a refused tg:// profile link. */
+    public function test_stale_row_removal_survives_a_refused_profile_link(): void
+    {
+        $ara = User::factory()->member(['gender' => 'man'], ['interested_in' => 'women'])->create(['telegram_id' => 7300017]);
+        $anna = User::factory()->member(['gender' => 'woman'], ['interested_in' => 'men'])->create();
+        $this->photos($anna, 1);
+        $this->openPremiumSections();
+        app(LikeService::class)->like($ara, $anna);
+        app(LikeService::class)->like($anna, $ara);
+        $match = DatingMatch::query()->sole();
+        Http::swap(new Factory);
+        $this->fakeTelegram(['telegram.test/*/editMessageReplyMarkup' => fn (Request $request) => str_contains(json_encode($request['reply_markup']), 'tg:\/\/')
+            ? Http::response(['ok' => false, 'error_code' => 400, 'description' => 'Bad Request: BUTTON_USER_PRIVACY_RESTRICTED'], 400)
+            : Http::response(['ok' => true, 'result' => true])]);
+        $card = ['photo' => [['file_id' => 'x', 'file_unique_id' => 'x', 'width' => 1, 'height' => 1]], 'caption' => 'Anna', 'reply_markup' => ['inline_keyboard' => [
+            [['text' => '⬅️', 'callback_data' => "m:pv:{$match->public_id}:1"], ['text' => '1/2', 'callback_data' => 'noop'], ['text' => '➡️', 'callback_data' => "m:pv:{$match->public_id}:1"]],
+            [['text' => 'Open Telegram', 'url' => 'tg://user?id=123']],
+            [['text' => 'Unmatch', 'callback_data' => "m:unmatch:{$match->public_id}"]],
+        ]]];
+
+        $this->assertSame('processed', $this->tapCard($ara, "m:pv:{$match->public_id}:1", $card));
+        $last = collect($this->telegramCalls('editMessageReplyMarkup'))->last()[1]['reply_markup']['inline_keyboard'];
+        $this->assertSame([["m:unmatch:{$match->public_id}"]], array_map(fn ($row) => array_column($row, 'callback_data'), $last));
     }
 }
