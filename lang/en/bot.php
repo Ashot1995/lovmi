@@ -319,6 +319,8 @@ return [
         'message_contact' => 'Please don\'t share contact details or links. You get each other\'s Telegram after a mutual match.',
         'message_spam' => 'This message can\'t be sent. Please write something personal.',
         'message_text_only' => 'Please write your message as text.',
+        'message_expired' => '💌 That message was not sent: more than 30 minutes have passed. Tap 💌 again to write to the profile on screen.',
+        'message_too_many' => 'Too many messages were refused. Please try again later, or use ❤️ for now.',
         'stopped' => '💤 Browsing paused. Tap 🔍 to continue at any time.',
     ],
     'settings' => [

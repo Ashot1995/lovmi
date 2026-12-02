@@ -164,7 +164,8 @@ class FiltersHandler
             'int' => count($prefs->filter_interests ?? []) ?: $any,
             'height' => $prefs->filter_min_height ? $prefs->filter_min_height.'–'.$prefs->filter_max_height.' cm' : $any,
             'bio' => $prefs->filter_has_bio ? '✓' : $any,
-            'photos' => $prefs->filter_min_photos ? $prefs->filter_min_photos.'+' : $any,
+            // A filter saved when more photos were allowed works as the current maximum, and says so.
+            'photos' => $prefs->filter_min_photos ? min((int) $prefs->filter_min_photos, (int) config('lovmi.profile.max_photos')).'+' : $any,
         };
     }
 }

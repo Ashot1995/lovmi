@@ -8,10 +8,12 @@ use App\Models\DatingMatch;
 use App\Models\Like;
 use App\Models\Notification;
 use App\Models\Product;
+use App\Models\ProfileSkip;
 use App\Models\Report;
 use App\Models\User;
 use App\Monetization\Features;
 use App\Services\DailyLikeAllowance;
+use App\Support\ProfileAttributes;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -76,9 +78,11 @@ class BrowsingKeyboardTest extends TestCase
         $this->woman('Lilit');
         $this->sendText($this->viewer, '/search');
         $this->travel(2)->seconds();
+        // Two quick taps: Telegram numbers both before the next card exists, so the second one carries a lower
+        // message id than that card.
         $this->sendText($this->viewer, '❤️');
-        // The second tap was sent in the same second the next card appeared: it was meant for the first one.
-        $this->sendText($this->viewer, '❤️');
+        $nextCard = (int) $this->viewer->fresh()->conversationState->data['message_id'];
+        $this->sendMessagePayload($this->viewer, ['text' => '❤️', 'message_id' => $nextCard - 1]);
 
         $this->assertSame(1, Like::query()->count());
         $this->assertNotNull($this->candidate(), 'the second profile is still waiting for a decision');
@@ -207,7 +211,7 @@ class BrowsingKeyboardTest extends TestCase
         $this->tap($anna, 'l:report:'.$this->viewer->public_id);
         $this->tap($anna, 'r:c:harassment');
         $report = Report::query()->sole();
-        $this->assertStringContainsString('💌 «You look nice»', (string) $report->description);
+        $this->assertSame('You look nice', $report->like_message);
     }
 
     public function test_the_message_goes_to_the_profile_it_was_written_for(): void
@@ -232,5 +236,98 @@ class BrowsingKeyboardTest extends TestCase
 
         $this->assertSame('discovery', $this->viewer->fresh()->conversationState->flow);
         $this->assertNotSame('👎', $this->viewer->fresh()->profile->display_name);
+    }
+
+    /** Regression (round 7, pass 1): a real tap in the same second the card appeared is applied. */
+    public function test_a_quick_real_tap_on_the_new_card_is_applied(): void
+    {
+        $this->woman('Anna');
+        $this->sendText($this->viewer, '/search');
+        $this->sendText($this->viewer, '👎'); // same second, but sent after the card arrived (higher message id)
+
+        $this->assertSame(1, ProfileSkip::query()->count());
+    }
+
+    /** Regression (round 7, pass 1): contact details hidden with lookalikes, spacing or invisible characters are refused. */
+    public function test_disguised_contact_details_are_refused(): void
+    {
+        $this->woman();
+        $this->sendText($this->viewer, '/search');
+        $this->press('💌');
+        foreach (['＠my_handle', "@my\u{200B}_handle", '@ my_handle', '０９９１２３４５６', '0 9 9   1 2 3   4 5 6', 't . me / someone', 'т.me/someone', 'mysite.de'] as $text) {
+            $this->sendText($this->viewer, $text);
+        }
+        $this->assertSame(0, Like::query()->count());
+
+        $this->sendText($this->viewer, 'Let us meet at 7. Me too, I like jazz');
+        $this->assertSame(1, Like::query()->count(), 'ordinary text is not mistaken for contact details');
+    }
+
+    /** Regression (round 7, pass 1): refused attempts are limited. */
+    public function test_refused_messages_are_rate_limited(): void
+    {
+        $this->woman();
+        $this->sendText($this->viewer, '/search');
+        $this->press('💌');
+        foreach (range(1, 10) as $i) {
+            $this->sendText($this->viewer, "write me @handle_{$i}");
+        }
+        $this->sendText($this->viewer, 'A proper message');
+
+        $this->assertSent('Too many messages were refused');
+        $this->assertSame(0, Like::query()->count());
+    }
+
+    /** Regression (round 7, pass 1): a 💌 is not sent to a profile seen more than 30 minutes ago. */
+    public function test_the_message_step_expires(): void
+    {
+        $this->woman();
+        $this->sendText($this->viewer, '/search');
+        $this->press('💌');
+        $this->travel(31)->minutes();
+        $this->sendText($this->viewer, 'Hello, much later');
+
+        $this->assertSame(0, Like::query()->count());
+        $this->assertSent('more than 30 minutes have passed');
+        $this->assertSame('card', $this->viewer->fresh()->conversationState->step);
+    }
+
+    /** Regression (round 7, pass 1): the reporter's details never replace the 💌 kept for moderators. */
+    public function test_the_personal_message_is_kept_apart_from_the_reporters_details(): void
+    {
+        $anna = $this->woman('Anna');
+        $this->sendText($this->viewer, '/search');
+        $this->press('💌');
+        $this->sendText($this->viewer, 'You look nice');
+
+        $this->tap($anna, 'l:report:'.$this->viewer->public_id);
+        $this->tap($anna, 'r:c:harassment');
+        $this->sendText($anna, 'He keeps writing to me');
+        $this->tap($anna, 'r:block');
+
+        $report = Report::query()->sole();
+        $this->assertSame('You look nice', $report->like_message);
+        $this->assertSame('He keeps writing to me', $report->description, 'the reporter\'s own words, separately');
+    }
+
+    /** Regression (round 7, pass 1): a liker card with a message and a long description stays within 1024 characters. */
+    public function test_a_likes_card_with_a_message_and_a_long_bio_fits_the_caption_limit(): void
+    {
+        $this->openPremiumSections();
+        $anna = $this->woman('Anna');
+        $A = ProfileAttributes::class;
+        $this->viewer->profile->update(['bio' => str_repeat('Long description. ', 27).'The end of it', 'interests' => array_slice($A::INTERESTS, 0, 5),
+            'languages' => $A::LANGUAGES, 'intention' => $A::INTENTIONS[0], 'height_cm' => 180]);
+        $this->sendText($this->viewer, '/search');
+        $this->press('💌');
+        $words = ['hiking', 'coffee', 'mountains', 'books', 'music', 'travel', 'jazz', 'sunsets', 'cooking', 'films', 'chess', 'running', 'lakes', 'poetry', 'museums', 'markets', 'bicycles', 'gardens', 'theatre', 'photography'];
+        $this->sendText($this->viewer, 'Message text: I really like '.implode(', ', $words).' and also '.implode('; ', array_slice($words, 0, 8)).'.');
+        $this->assertSame(1, Like::query()->count());
+
+        $this->sendText($anna, '/likes');
+        $caption = collect($this->telegramCalls('sendPhoto'))->last(fn ($c) => $c[1]['chat_id'] == $anna->telegram_id)[1]['caption'];
+        $this->assertLessThanOrEqual(1024, mb_strlen(html_entity_decode(strip_tags($caption))));
+        $this->assertStringContainsString('Message text: I really like', $caption);
+        $this->assertStringContainsString('…', $caption, 'the description was shortened to make room');
     }
 }

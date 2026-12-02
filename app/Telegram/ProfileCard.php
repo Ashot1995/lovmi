@@ -52,6 +52,26 @@ class ProfileCard
         return implode("\n", $lines);
     }
 
+    /**
+     * The caption within Telegram's 1024-character limit for photo captions: the description is shortened
+     * (with "…") when the rest — e.g. a 💌 message in the footer — leaves too little room. Visible characters
+     * are counted, as Telegram does after parsing the HTML.
+     */
+    public function fittedCaption(Profile $profile, string $locale, ?float $distanceKm = null, ?string $footer = null, int $limit = 1024): string
+    {
+        $caption = $this->caption($profile, $locale, $distanceKm, $footer);
+        $visible = fn (string $html) => mb_strlen(html_entity_decode(strip_tags($html), ENT_QUOTES | ENT_HTML5));
+        if ($visible($caption) <= $limit || blank($profile->bio)) {
+            return $caption;
+        }
+        $copy = clone $profile;
+        $bio = (string) $profile->bio;
+        $room = max(0, mb_strlen($bio) - ($visible($caption) - $limit) - 1);
+        $copy->bio = $room > 0 ? mb_substr($bio, 0, $room).'…' : null;
+
+        return $this->caption($copy, $locale, $distanceKm, $footer);
+    }
+
     /** Coarse distances (≤2, 3, 4, 5, 10, 15, 20 … km) so repeated views cannot pinpoint anyone. */
     public static function bucket(float $km): int
     {

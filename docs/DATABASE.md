@@ -167,3 +167,8 @@ update of them, and the older code expects a photo); they must be resolved first
 `likes.message` (varchar 300, nullable, CHECK 1–300 characters): the text sent with a 💌 like. One like per
 pair, so at most one message per pair. It is deleted with the like (account deletion, block). Photos: at
 most 3 are shown (`lovmi.profile.max_photos`); the database still allows the 6 that older profiles may have.
+
+`reports.like_message` (migration 2026_12_02_000003, additive): the 💌 message the reported person had sent the
+reporter, copied when the report is made, so it survives the like (e.g. after a block) and is never mixed
+with or overwritten by the reporter's own description.
+

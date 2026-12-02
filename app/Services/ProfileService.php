@@ -318,7 +318,10 @@ class ProfileService
             foreach ($ordered->values() as $position => $photo) {
                 ProfilePhoto::query()->whereKey($photo->id)->update(['position' => $position]);
             }
-            if ($newIndex === 0 || $index === 0) {
+            // The main photo changed, or a photo moved into or out of the ones others see (older profiles may
+            // keep more than are shown): the public profile changed, so it is reviewed again.
+            $shown = (int) config('lovmi.profile.max_photos');
+            if ($newIndex === 0 || $index === 0 || ($index < $shown) !== ($newIndex < $shown)) {
                 $profile->update($this->reviewAgain($profile));
             }
 

@@ -185,7 +185,7 @@ class MatchesHandler
                 return;
 
             case 'photos': // buttons on cards sent before in-card browsing
-                $extra = $partner->profile->photos()->get()->skip(1)->pluck('telegram_file_id')->values()->all();
+                $extra = $partner->profile->photos()->limit((int) config('lovmi.profile.max_photos'))->get()->skip(1)->pluck('telegram_file_id')->values()->all();
                 if ($extra !== []) {
                     $ctx->sendAlbum($extra, ['protect_content' => true]);
                 }

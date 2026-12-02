@@ -40,14 +40,11 @@ class ReportService
 
         $description = $description === null ? null : mb_substr(trim($description), 0, 1000);
         $description = $description === '' ? null : $description;
-        // 💌 A personal message the reported person sent the reporter with a like is kept with the report, so
-        // moderators see what was written (the like itself may disappear, e.g. after a block).
+        // 💌 A personal message the reported person sent the reporter with a like is kept with the report in its
+        // own column, so moderators see what was written (the like itself may disappear, e.g. after a block).
         $note = $target === null ? null : Like::query()->where('liker_id', $target->id)->where('liked_id', $reporter->id)->value('message');
-        if ($note !== null) {
-            $description = mb_substr('💌 «'.$note.'»'.($description !== null ? "\n\n".$description : ''), 0, 1000);
-        }
 
-        $report = DB::transaction(function () use ($reporter, $target, $category, $description, $context) {
+        $report = DB::transaction(function () use ($reporter, $target, $category, $description, $context, $note) {
             if ($target !== null) {
                 $open = Report::query()->where('reporter_id', $reporter->id)->where('reported_user_id', $target->id)
                     ->whereIn('status', ['pending', 'in_review'])->lockForUpdate()->first();
@@ -56,6 +53,7 @@ class ReportService
                         'category' => $category,
                         'priority' => max($open->priority, $category->priority()),
                         'description' => $description ?? $open->description,
+                        'like_message' => $open->like_message ?? $note,
                     ]);
 
                     return $open;
@@ -69,6 +67,7 @@ class ReportService
                 'category' => $category,
                 'description' => $description,
                 'context' => $context,
+                'like_message' => $note,
                 'priority' => $category->priority(),
                 'status' => 'pending',
             ]);

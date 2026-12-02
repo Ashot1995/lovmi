@@ -16,6 +16,7 @@ use Illuminate\Support\Carbon;
  * @property int|null $reported_user_id
  * @property ReportCategory $category
  * @property string|null $description
+ * @property string|null $like_message the 💌 message the reported person sent the reporter (evidence)
  * @property string $context
  * @property int $priority
  * @property ReportStatus $status

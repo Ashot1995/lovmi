@@ -498,7 +498,7 @@ class RegistrationFlow
                     $rows[] = [[$ctx->t('buttons.skip_photos'), 'reg:pskip']];
                 }
                 $rows[] = $back;
-                $ctx->send($p($progress.$ctx->t('registration.photos', ['count' => $count, 'max' => $max])), Keyboard::inline($rows));
+                $ctx->send($p($progress.$ctx->t('registration.photos', ['count' => min($count, $max), 'max' => $max])), Keyboard::inline($rows));
                 break;
 
             case 'photo_add':

@@ -98,7 +98,7 @@ class LikesHandler
                 ? $ctx->t('likes.unlimited')
                 : $ctx->t('likes.remaining', ['remaining' => $this->allowance->remaining($user), 'limit' => $limit]));
 
-        $ctx->sendCard($this->card->mainPhoto($profile), $this->card->caption($profile, $ctx->locale(), null, $footer), Keyboard::inline([
+        $ctx->sendCard($this->card->mainPhoto($profile), $this->card->fittedCaption($profile, $ctx->locale(), null, $footer), Keyboard::inline([
             PhotoBrowser::row($ctx, "l:pv:{$id}", $profile->photos->count()),
             [[$ctx->t('buttons.like_back'), "l:like:{$id}"], [$ctx->t('buttons.skip'), "l:skip:{$id}"]],
             [[$ctx->t('buttons.block'), "l:block:{$id}"], [$ctx->t('buttons.report'), "l:report:{$id}"]],
@@ -201,7 +201,7 @@ class LikesHandler
                 return;
 
             case 'photos': // buttons on cards sent before in-card browsing
-                $extra = $target->profile->photos->skip(1)->pluck('telegram_file_id')->values()->all();
+                $extra = $target->profile->photos->take((int) config('lovmi.profile.max_photos'))->skip(1)->pluck('telegram_file_id')->values()->all();
                 $ctx->answer($extra === [] ? $ctx->t('discovery.no_more_photos') : null);
                 if ($extra !== []) {
                     $ctx->sendAlbum($extra, ['protect_content' => true]);

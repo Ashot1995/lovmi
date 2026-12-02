@@ -5,11 +5,20 @@ namespace App\Services;
 /** Server-side validation of member-written text. Returns a translation key suffix or null. */
 class ContentFilter
 {
-    private const URL = '~(https?://|www\.|t\.me/|telegram\.me/|wa\.me/|\b[a-z0-9-]{2,}\.(com|net|org|ru|am|io|me|xyz|top|link|site|online|club|info|biz|app|co|cc|tv|ly|gg)\b)~iu';
+    private const URL = '~(https?://|www\.|t\.me/|telegram\.me/|wa\.me/|\b[a-z0-9-]{2,}\.(com|net|org|ru|am|io|me|xyz|top|link|site|online|club|info|biz|app|co|cc|tv|ly|gg|de|uk|fr|es|it|us|ua|by|kz|ge|eu|pro|dev|ai)\b)~iu';
 
-    private const HANDLE = '~(^|[^\p{L}\p{N}_])@[A-Za-z0-9_]{4,}~u';
+    private const HANDLE = '~(^|[^\p{L}\p{N}_])@\s*[A-Za-z0-9_]{4,}~u';
 
-    private const PHONE = '~(\+?\d[\s().-]{0,2}){9,}~';
+    // Nine or more digits, whatever separates them (spaces, dots, dashes, brackets).
+    private const PHONE = '~(\+?\d[\s().-]*){9,}~u';
+
+    /** Cyrillic and Armenian letters that look like Latin ones (used to hide links and handles). */
+    private const LOOKALIKES = [
+        'а' => 'a', 'в' => 'b', 'е' => 'e', 'к' => 'k', 'м' => 'm', 'н' => 'h', 'о' => 'o', 'р' => 'p', 'с' => 'c',
+        'т' => 't', 'у' => 'y', 'х' => 'x', 'і' => 'i', 'ј' => 'j', 'ѕ' => 's', 'А' => 'a', 'В' => 'b', 'Е' => 'e',
+        'К' => 'k', 'М' => 'm', 'Н' => 'h', 'О' => 'o', 'Р' => 'p', 'С' => 'c', 'Т' => 't', 'Х' => 'x',
+        'օ' => 'o', 'ս' => 'u', 'ց' => 'g', 'հ' => 'h', 'ո' => 'n', 'ե' => 'e', 'Օ' => 'o', 'Ս' => 'u',
+    ];
 
     public function name(string $name): ?string
     {
@@ -62,7 +71,29 @@ class ContentFilter
 
     public function containsContact(string $text): bool
     {
-        return (bool) (preg_match(self::URL, $text) || preg_match(self::HANDLE, $text) || preg_match(self::PHONE, $text));
+        foreach ([$text, self::normalize($text)] as $candidate) {
+            if (preg_match(self::URL, $candidate) || preg_match(self::HANDLE, $candidate) || preg_match(self::PHONE, $candidate)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * A detection copy of a text: invisible characters removed (zero-width spaces, joiners), full-width and
+     * other compatibility forms folded (NFKC: ＠ → @, ０ → 0), keycap emoji turned into digits, lookalike
+     * letters mapped to Latin, and spaces around "." and "/" removed ("t . me / x" → "t.me/x").
+     */
+    public static function normalize(string $text): string
+    {
+        $text = (string) preg_replace('~[\p{Cf}\x{FE0F}\x{20E3}]~u', '', $text);
+        if (class_exists(\Normalizer::class)) {
+            $text = (string) (\Normalizer::normalize($text, \Normalizer::FORM_KC) ?: $text);
+        }
+        $text = strtr($text, self::LOOKALIKES);
+
+        return (string) preg_replace('~\s*([./])\s*~u', '$1', $text);
     }
 
     public function looksLikeSpam(string $text): bool
@@ -78,7 +109,8 @@ class ContentFilter
 
     private function containsBlockedTerm(string $text): bool
     {
-        $lower = mb_strtolower($text);
+        // Invisible characters must not split a blocked term.
+        $lower = mb_strtolower((string) preg_replace('~\p{Cf}~u', '', $text));
         foreach ((array) config('lovmi.content.blocked_terms', []) as $term) {
             if (str_contains($lower, mb_strtolower($term))) {
                 return true;

@@ -93,7 +93,7 @@ window, and a deleted account can still be banned while its identity hash is ret
 
 Photos are optional. A profile without a photo is shown everywhere with a neutral default avatar
 (`resources/images/default-avatar.png`) and can be approved like any other profile. Photo validation is
-unchanged (real photos only, at least 200 px per side, at most 10 MB, no duplicates, at most 6), and every
+unchanged (real photos only, at least 200 px per side, at most 10 MB, no duplicates, at most 3 shown — older profiles keep up to 6 stored, all visible to moderators), and every
 photo change a member makes to a reviewed profile still sends it back to the review queue. A moderator's photo
 removal does not change the review status (as before): the moderator decides in the same step whether to
 approve or reject the rest of the profile.

@@ -97,6 +97,8 @@ class ReportResource extends Resource
                 TextEntry::make('assignedAdmin.name')->label('Assigned to')->placeholder('Unassigned'),
                 TextEntry::make('created_at')->label('Created')->dateTime('Y-m-d H:i'),
                 TextEntry::make('description')->placeholder('No description')->columnSpanFull(),
+                TextEntry::make('like_message')->label('💌 Personal message they sent the reporter')->columnSpanFull()
+                    ->visible(fn ($record): bool => filled($record?->like_message)),
                 TextEntry::make('resolvedBy.name')->label('Closed by')->placeholder('—'),
                 TextEntry::make('resolved_at')->label('Closed at')->dateTime('Y-m-d H:i')->placeholder('—'),
                 TextEntry::make('resolution_note')->label('Resolution note')->placeholder('—')->columnSpan(2),

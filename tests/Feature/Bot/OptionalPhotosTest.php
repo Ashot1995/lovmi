@@ -533,4 +533,26 @@ class OptionalPhotosTest extends TestCase
         $last = collect($this->telegramCalls('editMessageReplyMarkup'))->last()[1]['reply_markup']['inline_keyboard'];
         $this->assertSame([["m:unmatch:{$match->public_id}"]], array_map(fn ($row) => array_column($row, 'callback_data'), $last));
     }
+
+    /** Regression (round 7, pass 1): old "more photos" buttons never send photos beyond the ones shown. */
+    public function test_old_more_photos_buttons_do_not_reveal_hidden_photos(): void
+    {
+        $viewer = User::factory()->member(['gender' => 'man'], ['interested_in' => 'women'])->create(['telegram_id' => 7300019]);
+        $anna = User::factory()->member(['gender' => 'woman'], ['interested_in' => 'men'])->create();
+        $this->photos($anna, 6);
+        $this->tap($viewer, 'd:photos:'.$anna->public_id);
+
+        $this->assertSame(['file-1', 'file-2'], array_column($this->telegramCalls('sendMediaGroup')[0][1]['media'], 'media'));
+    }
+
+    /** Regression (round 7, pass 1): moving a kept photo into the shown ones sends the profile back to review. */
+    public function test_moving_a_hidden_photo_into_view_is_reviewed_again(): void
+    {
+        $member = User::factory()->member([], [], 1)->create(['telegram_id' => 7300020]);
+        $this->photos($member, 5);
+        $member->profile->update(['moderation_status' => 'approved']);
+
+        $this->tap($member, 'p:ph:up:3');
+        $this->assertSame('pending', $member->profile->fresh()->moderation_status->value);
+    }
 }

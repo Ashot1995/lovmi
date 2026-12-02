@@ -639,3 +639,42 @@ Pass 3:
 
 Round 6 stopped after pass 3 because the next request (album cards, browsing keyboard) replaced the
 in-card discovery browsing; its review continues as Round 7 over both changes. **Counter 21, not 0.**
+
+---
+
+# Round 7 — album cards, ❤️ 💌 👎 💤 keyboard, likes with a personal message (2026-12-02)
+
+Scope: at most 3 photos shown (older extras kept), discovery cards as a Telegram album with the text below,
+persistent browsing keyboard with a double-tap guard, 💌 like with a personal message (filter, allowance,
+notification, Premium exemption for its own buttons, match notification, report evidence), migrations
+2026_12_02_000002/3, translations; also covers the Round 6 code it replaced or touched. UI checked in a
+rendered transcript of the real bot output (en/ru/hy); not in the Telegram app (the local token is the
+production bot's). Counter starts at 5.
+
+| Pass | Reviewers | Confirmed issues | Fixed | Counter |
+|---|---|---|---|---|
+| 1 | 3 (keyboard/rapid presses · 💌 safety/privacy/Premium · photo limit/regressions) | 7 | 7 | 5 + 7 = **12** |
+
+Pass 1:
+- High (privacy): old "More photos" buttons (discovery, likes, matches) still sent the 4th–6th photos that
+  profiles keep from before but no longer show → capped to the shown photos.
+- Medium: a "who liked me" card with a 💌 and a long description exceeded Telegram's 1024-character caption
+  limit and blocked the whole list → the description is shortened to fit.
+- Medium: the reporter's details overwrote the 💌 kept for moderators (and could imitate it); a block then
+  deleted the original → separate `reports.like_message` column, shown apart in the admin.
+- Medium: the contact filter was bypassed with full-width/lookalike letters, zero-width characters, spaced
+  digits, "@ handle", "t . me /" and more TLDs → detection on a normalised copy (NFKC, invisible characters
+  removed, lookalikes mapped, spacing around "." and "/" removed); ordinary text still passes.
+- Medium: the double-tap guard compared whole seconds against the server clock: a real tap in the same second
+  was dropped, and clock drift could let a double tap through → compared by message id (one sequence per
+  private chat), the date only as a fallback.
+- Docs: MODERATION and TESTING still said "6 photos".
+- Hardening (suspicions, fixed): the 💌 prompt expires after 30 minutes; refused 💌 attempts are limited to 10
+  per hour; moving a kept photo into the shown ones sends the profile back to review; a saved "4+" photo
+  filter shows as "3+"; the registration counter never shows more than the maximum; a browsing button with
+  nothing on screen no longer repeats the introduction.
+- Design notes (not changed): the browsing keyboard acts on the discovery card, not on a 💌 or match
+  notification that arrived in between (those carry their own buttons); a member who muted likes still gets
+  each 💌, silently.
+
+Each fix has a regression test (`BrowsingKeyboardTest`, `OptionalPhotosTest`).

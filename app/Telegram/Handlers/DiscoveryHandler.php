@@ -23,6 +23,7 @@ use App\Telegram\Context;
 use App\Telegram\Keyboard;
 use App\Telegram\PhotoBrowser;
 use App\Telegram\ProfileCard;
+use Illuminate\Support\Facades\RateLimiter;
 
 class DiscoveryHandler
 {
@@ -55,7 +56,7 @@ class DiscoveryHandler
         ];
     }
 
-    public function start(Context $ctx, ?string $argument = null): void
+    public function start(Context $ctx, ?string $argument = null, bool $fromKeyboard = false): void
     {
         if ($ctx->user->status === UserStatus::Hidden) {
             $ctx->send($ctx->t('discovery.hidden'), Keyboard::inline([[[$ctx->t('buttons.show_profile'), 'acc:show']]]));
@@ -74,8 +75,11 @@ class DiscoveryHandler
             return;
         }
 
-        // The browsing keyboard stays visible while profiles are shown (💤 brings the main menu back).
-        $ctx->send($ctx->t('browse.started'), self::browseKeyboard());
+        // The browsing keyboard stays visible while profiles are shown (💤 brings the main menu back). Pressing a
+        // browsing button with no profile on screen continues without repeating this introduction.
+        if (! $fromKeyboard) {
+            $ctx->send($ctx->t('browse.started'), self::browseKeyboard());
+        }
         $this->showNext($ctx);
     }
 
@@ -121,7 +125,8 @@ class DiscoveryHandler
             app(UndoService::class)->available($user) ? [$ctx->t('buttons.undo'), 'd:undo'] : null,
             [$ctx->t('buttons.report'), "d:report:{$id}"],
         ]))]);
-        $caption = $this->card->caption($profile, $ctx->locale(), $distanceKm, $footer);
+        // A photo caption is limited to 1024 characters; the text under an album can be longer (4096).
+        $caption = $this->card->fittedCaption($profile, $ctx->locale(), $distanceKm, $footer, count($this->card->cardPhotos($profile)) >= 2 ? 4096 : 1024);
         $photos = $this->card->cardPhotos($profile);
 
         if (count($photos) >= 2) {
@@ -133,7 +138,8 @@ class DiscoveryHandler
 
         $this->discovery->recordImpression($profile);
         $this->metrics->increment('discovery_views');
-        // shown_at: a keyboard press sent before this card was on screen (a double tap) is not applied to it.
+        // message_id: a keyboard press sent before this card was in the chat (a double tap meant for the previous
+        // card) has a lower message id — the member's and the bot's messages share one sequence in a private chat.
         $ctx->setState('discovery', 'card', ['candidate' => $id, 'shown_at' => now()->getTimestamp(), 'message_id' => $sent['message_id'] ?? null]);
 
         // Sponsored placement after every N viewed profiles (never for Premium).
@@ -160,12 +166,11 @@ class DiscoveryHandler
         $state = $ctx->state();
         $publicId = $state?->flow === 'discovery' ? ($state->data['candidate'] ?? null) : null;
         if ($publicId === null) {
-            $this->start($ctx);
+            $this->start($ctx, null, fromKeyboard: true);
 
             return;
         }
-        $sentAt = (int) ($ctx->message['date'] ?? 0);
-        if ($sentAt > 0 && $sentAt <= (int) ($state->data['shown_at'] ?? 0)) {
+        if (self::pressedBeforeCard($ctx, $state->data)) {
             return;
         }
         if (! $this->mayAct($ctx)) {
@@ -210,7 +215,7 @@ class DiscoveryHandler
 
                     return;
                 }
-                $ctx->setState('discovery', 'message', $state->data);
+                $ctx->setState('discovery', 'message', ['asked_at' => now()->getTimestamp()] + $state->data);
                 $ctx->send($ctx->t('browse.write_message', [
                     'name' => Html::e($target->profile->display_name),
                     'max' => config('lovmi.likes.message_max'),
@@ -229,14 +234,29 @@ class DiscoveryHandler
 
             return;
         }
+        // A 💌 is written right away: after 30 minutes the text is not sent to a profile seen long ago.
+        if (now()->getTimestamp() - (int) ($state->data['asked_at'] ?? 0) > 1800) {
+            $ctx->setState('discovery', 'card', array_diff_key($state->data, ['asked_at' => true]));
+            $ctx->send($ctx->t('browse.message_expired'), self::browseKeyboard());
+
+            return;
+        }
         $text = $ctx->text();
         if ($text === null) {
             $ctx->send($ctx->t('browse.message_text_only'));
 
             return;
         }
+        // Refused attempts are limited, so the filter cannot be probed endlessly.
+        $key = 'like-message-refused:'.$ctx->user->id;
+        if (RateLimiter::tooManyAttempts($key, 10)) {
+            $ctx->send($ctx->t('browse.message_too_many'));
+
+            return;
+        }
         $error = app(ContentFilter::class)->likeMessage($text);
         if ($error !== null) {
+            RateLimiter::hit($key, 3600);
             $ctx->send($ctx->t('browse.'.$error, ['max' => config('lovmi.likes.message_max')]));
 
             return;
@@ -273,6 +293,23 @@ class DiscoveryHandler
             default => 'errors.profile_unavailable',
         }));
         $this->showNext($ctx);
+    }
+
+    /**
+     * A press sent before the current card reached the chat (a double tap meant for the previous card). By
+     * message id when the card's id is known (exact, no clocks); otherwise by Telegram's whole-second date,
+     * where only an earlier second counts (a press within the same second is accepted).
+     */
+    private static function pressedBeforeCard(Context $ctx, array $data): bool
+    {
+        $pressId = $ctx->message['message_id'] ?? null;
+        $cardId = $data['message_id'] ?? null;
+        if (is_int($pressId) && is_int($cardId)) {
+            return $pressId < $cardId;
+        }
+        $sentAt = (int) ($ctx->message['date'] ?? 0);
+
+        return $sentAt > 0 && $sentAt < (int) ($data['shown_at'] ?? 0);
     }
 
     /** Same rules as the card buttons: an active, visible member with a contact. */
@@ -419,7 +456,7 @@ class DiscoveryHandler
 
                     return;
                 }
-                $extra = $target->profile->photos->skip(1)->pluck('telegram_file_id')->values()->all();
+                $extra = $target->profile->photos->take((int) config('lovmi.profile.max_photos'))->skip(1)->pluck('telegram_file_id')->values()->all();
                 if ($extra === []) {
                     $ctx->answer($ctx->t('discovery.no_more_photos'));
 

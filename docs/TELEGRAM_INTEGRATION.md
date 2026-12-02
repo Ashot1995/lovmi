@@ -128,12 +128,14 @@ sends requests to `https://api.telegram.org/bot<token>/test/<method>` (free test
   At most 3 photos are shown; older profiles keep any extra ones (nothing deleted).
 - **Keyboard.** A persistent reply keyboard (`is_persistent`) with one row: ❤️ 💌 👎 💤, set when browsing
   starts; 💤 replaces it with the main menu. A reply-keyboard press is a text message without a profile id,
-  so it acts on the card in the member's state; a press whose message `date` is not after the second the
-  card was sent (a double tap meant for the previous card) is ignored. Presses are processed one at a time
-  per member (per-member lock).
+  so it acts on the card in the member's state. A press whose `message_id` is lower than the card's (sent
+  before that card reached the chat — a double tap meant for the previous card) is ignored: in a private
+  chat the member's and the bot's messages share one sequence, so this needs no clocks. Presses are
+  processed one at a time per member (per-member lock).
 - **💌 Like with a personal message.** 💌 asks for a short text (≤ 300 characters; no links, @usernames or
-  phone numbers; no blocked terms or spam) and sends it with the like (`likes.message`), counted against the
+  phone numbers — also when disguised with full-width or lookalike letters, invisible characters or spacing;
+  no blocked terms or spam; 10 refused attempts per hour at most; the prompt expires after 30 minutes) and sends it with the like (`likes.message`), counted against the
   daily allowance; one like per pair, so one message per pair. The recipient gets the sender's card with the
   message and ❤️ Like back / ➡️ Skip / 🚫 Block / 🚩 Report (usable without Premium: the sender chose to be
   seen); no contact details before a match. The match notification repeats the message. A report against
-  the sender stores the message for moderators. There are no replies: after a match people talk on Telegram.
+  the sender stores the message for moderators (`reports.like_message`, separate from the reporter's words). There are no replies: after a match people talk on Telegram.
