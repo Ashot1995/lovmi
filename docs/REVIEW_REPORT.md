@@ -699,3 +699,24 @@ Pass 2:
 
 **The counter is 14, not 0.** Findings per pass: 7 → 2. This round was stopped after pass 2 (see the final
 report); under the 5 + 1 rule 14 clean passes would still be needed.
+
+## Round 8 — profile text as the album caption (2026-12-03)
+
+Change, from the Leo screenshots: with 2–3 photos the profile text (name, age, city, description) is the
+album's caption, so Telegram shows it under the photos in the same bubble, shortened to the 1024-unit caption
+limit when needed. The likes left and the ⭐ ↩️ 🚩 buttons follow in one short line (an album cannot carry
+buttons). The keyboard (❤️ 💌 👎 💤) and the 💌 flow already matched the screenshots and were not changed.
+
+Pass 3 (independent reviewer, read-only, own test database): no confirmed bugs. Checked: caption only on the
+first media item with HTML parse mode, UTF-16 caption fitting, escaping, the double-tap guard (state keeps the
+follow-up line's message id, which comes after every album message), the half-sent card state, the other
+album callers (byte-identical requests), report evidence, ads. One stale docblock in `renderCard` (not a bug)
+was corrected. Plausible, not confirmed: a tap sent after the album but before the button line is ignored by
+the guard (correct, but may feel like a dropped tap on slow connections).
+
+Verification: 576 tests / 9,368 assertions pass, Pint passes, PHPStan unchanged at the 45-report baseline (none
+in changed files), composer audit clean. New regression test:
+`test_album_caption_holds_the_profile_and_fits_the_caption_limit`.
+
+**Counter: 14 → 13** (one clean pass). Not tested in the real Telegram app: there is no test bot token, and the
+local token is production's.

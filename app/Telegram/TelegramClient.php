@@ -117,12 +117,21 @@ class TelegramClient
         ] + $extra);
     }
 
-    /** @param  list<string>  $fileIds  2-10 photos */
-    public function sendMediaGroup(int $chatId, array $fileIds, array $extra = []): mixed
+    /**
+     * An album; a caption (HTML) on the first photo is shown under the whole album, inside the same bubble.
+     *
+     * @param  list<string>  $fileIds  2-10 photos
+     */
+    public function sendMediaGroup(int $chatId, array $fileIds, array $extra = [], ?string $caption = null): mixed
     {
+        $media = array_map(fn (string $id) => ['type' => 'photo', 'media' => $id], array_values($fileIds));
+        if ($caption !== null && $media !== []) {
+            $media[0] += ['caption' => $caption, 'parse_mode' => 'HTML'];
+        }
+
         return $this->call('sendMediaGroup', [
             'chat_id' => $chatId,
-            'media' => array_map(fn (string $id) => ['type' => 'photo', 'media' => $id], array_values($fileIds)),
+            'media' => $media,
         ] + $extra);
     }
 

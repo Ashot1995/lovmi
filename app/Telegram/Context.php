@@ -71,14 +71,14 @@ final class Context
         return $this->deliver(fn () => $this->tg->sendPhoto($this->chatId, $fileId, $caption, $markup, $extra));
     }
 
-    public function sendAlbum(array $fileIds, array $extra = []): void
+    public function sendAlbum(array $fileIds, array $extra = [], ?string $caption = null): void
     {
-        $this->deliver(function () use ($fileIds, $extra) {
+        $this->deliver(function () use ($fileIds, $extra, $caption) {
             if (count($fileIds) === 1) {
-                return $this->tg->sendPhoto($this->chatId, $fileIds[0], null, null, $extra);
+                return $this->tg->sendPhoto($this->chatId, $fileIds[0], $caption, null, $extra);
             }
 
-            return (array) $this->tg->sendMediaGroup($this->chatId, $fileIds, $extra);
+            return (array) $this->tg->sendMediaGroup($this->chatId, $fileIds, $extra, $caption);
         });
     }
 

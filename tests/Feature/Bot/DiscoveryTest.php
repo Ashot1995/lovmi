@@ -68,15 +68,18 @@ class DiscoveryTest extends TestCase
         $this->assertSame(['❤️', '💌', '👎', '💤'], array_column($keyboard['keyboard'][0], 'text'));
         $this->assertTrue($keyboard['is_persistent']);
 
-        // Two photos: a native album, then the profile text below it.
+        // Two photos: a native album with the profile text as its caption, under the photos in the same bubble.
         $album = $this->telegramCalls('sendMediaGroup')[0][1];
         $this->assertCount(2, $album['media']);
         $this->assertTrue($album['protect_content']);
+        $caption = $album['media'][0]['caption'];
+        $this->assertStringContainsString('<b>Anna, 25</b>', $caption);
+        $this->assertStringContainsString('Yerevan', $caption);
+        $this->assertStringContainsString('I enjoy travelling.', $caption);
+        $this->assertStringNotContainsString('Likes remaining', $caption);
+        // An album cannot carry buttons: the like counter and the extra buttons follow in one short line.
         $call = $this->telegramCalls('sendMessage')[1][1];
-        $this->assertStringContainsString('<b>Anna, 25</b>', $call['text']);
-        $this->assertStringContainsString('Yerevan', $call['text']);
-        $this->assertStringContainsString('I enjoy travelling.', $call['text']);
-        $this->assertStringContainsString('Likes remaining today: 20/20', $call['text']);
+        $this->assertSame('❤️ Likes remaining today: 20/20', $call['text']);
         $this->assertTrue($call['protect_content']);
 
         $data = collect($call['reply_markup']['inline_keyboard'])->flatten(1)->pluck('callback_data')->all();

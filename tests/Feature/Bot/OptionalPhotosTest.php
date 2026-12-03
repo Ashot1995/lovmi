@@ -268,8 +268,13 @@ class OptionalPhotosTest extends TestCase
         $this->photos($anna, 5); // kept from when six were allowed: only the first three are shown, none deleted
         $this->sendText($viewer, '/search');
 
-        $this->assertSame(['file-0', 'file-1', 'file-2'], array_column($this->telegramCalls('sendMediaGroup')[0][1]['media'], 'media'));
-        $this->assertStringContainsString('<b>Anna, 25</b>', collect($this->telegramCalls('sendMessage'))->last()[1]['text']);
+        $media = $this->telegramCalls('sendMediaGroup')[0][1]['media'];
+        $this->assertSame(['file-0', 'file-1', 'file-2'], array_column($media, 'media'));
+        // The profile text is the album's caption (first item), shown under all photos in one bubble.
+        $this->assertStringContainsString('<b>Anna, 25</b>', $media[0]['caption']);
+        $this->assertSame('HTML', $media[0]['parse_mode']);
+        $this->assertArrayNotHasKey('caption', $media[1]);
+        $this->assertArrayNotHasKey('caption', $media[2]);
         $this->assertSame(5, $anna->profile->photos()->count());
     }
 

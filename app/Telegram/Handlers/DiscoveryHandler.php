@@ -104,10 +104,11 @@ class DiscoveryHandler
 
     /**
      * Sends one discovery card (also used to bring back a profile after "undo"): the photos together as a native
-     * Telegram album (full screen and swipe by Telegram), then name, age, city and description below them. Like,
-     * message, skip and stop are on the persistent browsing keyboard; the less frequent actions (Super Like,
-     * Undo, Report) are small buttons under the text. With one photo, or none (default avatar), it is a single
-     * photo with that text.
+     * Telegram album (full screen and swipe by Telegram) whose caption — name, age, city and description — Telegram
+     * shows under the photos in the same bubble. Like, message, skip and stop are on the persistent browsing
+     * keyboard; the less frequent actions (Super Like, Undo, Report) are small buttons under a short line with
+     * the likes left (an album cannot carry buttons). With one photo, or none (default avatar), it is a single
+     * photo with the text and likes left as caption and those buttons under it.
      */
     private function renderCard(Context $ctx, User $user, Profile $profile, ?float $distanceKm): void
     {
@@ -125,17 +126,19 @@ class DiscoveryHandler
             app(UndoService::class)->available($user) ? [$ctx->t('buttons.undo'), 'd:undo'] : null,
             [$ctx->t('buttons.report'), "d:report:{$id}"],
         ]))]);
-        // A photo caption is limited to 1024 characters; the text under an album can be longer (4096).
-        $caption = $this->card->fittedCaption($profile, $ctx->locale(), $distanceKm, $footer, count($this->card->cardPhotos($profile)) >= 2 ? 4096 : 1024);
         $photos = $this->card->cardPhotos($profile);
         // Until the whole card is in the chat, no profile is current: if a send fails half way (album sent, text
         // refused), a keyboard press must not act on the previous profile while this one's photos are on screen.
         $ctx->setState('discovery', 'sending');
 
         if (count($photos) >= 2) {
-            $ctx->sendAlbum($photos, ['protect_content' => true]);
-            $sent = $ctx->send($caption, $extras, ['protect_content' => true]);
+            // As in a photo post: the profile text is the album's caption, under the photos in the same bubble
+            // (tap → full screen, swipe). An album cannot carry buttons, so the like counter and the extra
+            // buttons follow in one short line.
+            $ctx->sendAlbum($photos, ['protect_content' => true], $this->card->fittedCaption($profile, $ctx->locale(), $distanceKm));
+            $sent = $ctx->send($footer, $extras, ['protect_content' => true]);
         } else {
+            $caption = $this->card->fittedCaption($profile, $ctx->locale(), $distanceKm, $footer);
             $sent = $ctx->sendCard($photos[0] ?? null, $caption, $extras, ['protect_content' => true]);
         }
 

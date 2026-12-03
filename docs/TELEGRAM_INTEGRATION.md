@@ -122,9 +122,11 @@ sends requests to `https://api.telegram.org/bot<token>/test/<method>` (free test
 ## Browsing (2026-12-02, second change)
 
 - **Card.** 2–3 photos go out as a native album (`sendMediaGroup`): Telegram shows them together and opens
-  them full screen with swipe. Albums cannot carry buttons or a reply keyboard, so the profile text (name,
-  age, city, description, likes left) follows as a message with a small inline row (⭐ Super Like, ↩️ Undo,
-  🚩 Report). With 0–1 photos the card is one photo (or the default avatar) with that text as caption.
+  them full screen with swipe. The profile text (name, age, city, description) is the album's caption — set
+  on the first item, Telegram shows it under all photos in the same bubble — shortened to the 1024-unit
+  caption limit when needed (2026-12-03). Albums cannot carry buttons, so one short line follows with the
+  likes left and a small inline row (⭐ Super Like, ↩️ Undo, 🚩 Report). With 0–1 photos the card is one
+  photo (or the default avatar) with the text and likes left as caption and that row under it.
   At most 3 photos are shown; older profiles keep any extra ones (nothing deleted).
 - **Keyboard.** A persistent reply keyboard (`is_persistent`) with one row: ❤️ 💌 👎 💤, set when browsing
   starts; 💤 replaces it with the main menu. A reply-keyboard press is a text message without a profile id,

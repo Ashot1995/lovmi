@@ -103,7 +103,7 @@ PostgreSQL so a restart loses nothing; `/cancel` leaves the flow; `/start` resum
 
 ### 4.3 Discovery
 One card at a time: main photo, name, age, city, approximate distance (if both sides allow),
-bio, like allowance. Up to 3 photos as a Telegram album, the profile text below; persistent keyboard ❤️ Like · 💌 Like with a message · 👎 Skip · 💤 Stop; ⭐ Super Like, ↩️ Undo, 🚩 Report under the text. (Likes and matches cards keep ⬅️ · n/N · ➡️ photo browsing.)
+bio, like allowance. Up to 3 photos as a Telegram album with the profile text as its caption (under the photos, same bubble); persistent keyboard ❤️ Like · 💌 Like with a message · 👎 Skip · 💤 Stop; ⭐ Super Like, ↩️ Undo, 🚩 Report in a short line after the card (with the likes left). (Likes and matches cards keep ⬅️ · n/N · ➡️ photo browsing.)
 
 Never shown: self, non-active accounts (registering, hidden, suspended, banned, deleted), incomplete
 or rejected profiles, anyone blocked in either direction, already liked, already matched, skipped

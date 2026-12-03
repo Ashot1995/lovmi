@@ -392,6 +392,27 @@ class BrowsingKeyboardTest extends TestCase
         $this->assertLessThanOrEqual(1024, ProfileCard::telegramLength(html_entity_decode(strip_tags($caption))));
     }
 
+    /** Round 8: the profile text is the album caption — within Telegram's 1024 limit, the counter apart. */
+    public function test_album_caption_holds_the_profile_and_fits_the_caption_limit(): void
+    {
+        $anna = $this->woman('Anna');
+        $this->photosFor($anna, 3);
+        $anna->profile->update(['bio' => str_repeat('💜', 500), 'intention' => 'serious', 'languages' => ['hy', 'ru', 'en']]); // 500 characters, 1000 UTF-16 units
+
+        $this->sendText($this->viewer, '/search');
+
+        $media = $this->telegramCalls('sendMediaGroup')[0][1]['media'];
+        $this->assertCount(3, $media);
+        $caption = $media[0]['caption'];
+        $this->assertStringContainsString('<b>Anna, 25</b>', $caption);
+        $this->assertStringEndsWith('…', $caption);
+        $this->assertLessThanOrEqual(1024, ProfileCard::telegramLength(html_entity_decode(strip_tags($caption))));
+        $this->assertStringNotContainsString('Likes remaining', $caption);
+        // The current profile is the short line after the album (it holds the buttons).
+        $this->assertSame($anna->public_id, $this->candidate());
+        $this->assertStringContainsString('d:report:'.$anna->public_id, json_encode(collect($this->telegramCalls('sendMessage'))->last()[1]['reply_markup']));
+    }
+
     private function photosFor(User $user, int $count): void
     {
         $user->profile->photos()->delete();
