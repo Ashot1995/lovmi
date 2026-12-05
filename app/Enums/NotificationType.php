@@ -15,4 +15,6 @@ enum NotificationType: string
     case SuperLike = 'super_like';
     // 💌 A like with a personal message: shows who it is from and the message (the sender chose to write).
     case LikeMessage = 'like_message';
+    // Automatic re-engagement (inactivity, new profiles, unfinished registration); payload.kind says which.
+    case Reengagement = 'reengagement';
 }

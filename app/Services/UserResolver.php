@@ -56,7 +56,8 @@ class UserResolver
             $changes = [];
             // Always refreshed for a returning member: the conditional write below doubles as a check
             // that the account was not deleted (e.g. pruned) after it was loaded.
-            $changes['last_active_at'] = $user->last_active_at === null || $user->last_active_at->lt(now()->subMinutes(5)) ? now() : $user->last_active_at;
+            $wasAway = $user->last_active_at === null || $user->last_active_at->lt(now()->subMinutes(5));
+            $changes['last_active_at'] = $wasAway ? now() : $user->last_active_at;
             if ($user->telegram_username !== $username) {
                 $changes['telegram_username'] = $username;
                 // Re-detected on next use (TelegramContact::check); a removed username is no longer a contact.
@@ -81,6 +82,10 @@ class UserResolver
                 return $this->resolve($from);
             }
             $user->forceFill($changes)->syncOriginal();
+            if ($wasAway) {
+                // Back after a re-engagement message or a like notification (admin panel → Re-engagement).
+                app(Reengagement::class)->returned($user);
+            }
         }
 
         return [$user, $created];

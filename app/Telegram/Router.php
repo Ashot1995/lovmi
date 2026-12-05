@@ -3,6 +3,7 @@
 namespace App\Telegram;
 
 use App\Services\ModerationService;
+use App\Services\Reengagement;
 use App\Telegram\Handlers\AccountHandler;
 use App\Telegram\Handlers\AdHandler;
 use App\Telegram\Handlers\ContactHandler;
@@ -90,6 +91,21 @@ class Router
 
         if ($user->isRestricted() || $user->underage_locked_at !== null) {
             $this->limited($ctx, $command, $prefix, $args);
+
+            return;
+        }
+
+        // A re-engagement or like-notification button: the tap is counted once, then it opens its target.
+        if ($prefix === 're') {
+            $target = app(Reengagement::class)->click($user, (int) ($args[0] ?? 0));
+            $ctx->answer();
+            if (! $user->isMember()) {
+                app(StartHandler::class)->start($ctx, null);
+
+                return;
+            }
+            $ctx->clearState();
+            $target === 'likes' ? app(LikesHandler::class)->start($ctx) : app(DiscoveryHandler::class)->start($ctx);
 
             return;
         }

@@ -78,8 +78,12 @@ return [
     ],
 
     'notifications' => [
-        'reminder_after_days' => 7,
-        'reminder_min_interval_days' => 7,
+        // Re-engagement (admin panel → Re-engagement): at least this many days between two automatic
+        // messages to the same member; thresholds, texts and switches per kind are in reengagement_campaigns.
+        'reengagement_min_interval_days' => 2,
+        // A day-based message is sent only within this many days after its threshold is reached (members
+        // inactive for months are not suddenly messaged when a threshold is changed or the feature starts).
+        'reengagement_catch_up_days' => 3,
         'default_timezone' => 'Asia/Yerevan',
     ],
 

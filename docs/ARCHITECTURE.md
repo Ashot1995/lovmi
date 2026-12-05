@@ -105,7 +105,7 @@ overridden at runtime from the admin panel through `app_settings`; feature switc
 
 `routes/console.php`: suspension expiry (5 min), payment retries / subscription expiry / renewal-stop
 retries (5 min), re-queue of stuck notifications (10 min), Star transaction reconciliation (daily
-04:10), retention pruning (daily), optional reminders (daily), failed-job pruning. None of them is involved in the
+04:10), retention pruning (daily), re-engagement messages (daily, `App\Services\Reengagement`), failed-job pruning. None of them is involved in the
 like limit; suspension expiry is also applied lazily on the member's next update.
 
 

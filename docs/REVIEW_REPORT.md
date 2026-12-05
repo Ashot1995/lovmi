@@ -720,3 +720,34 @@ in changed files), composer audit clean. New regression test:
 
 **Counter: 14 → 13** (one clean pass). Not tested in the real Telegram app: there is no test bot token, and the
 local token is production's.
+
+## Round 9 — re-engagement notifications (2026-12-05)
+
+Built on the existing like notification and the weekly reminder (replaced, not duplicated). See
+TELEGRAM_INTEGRATION.md → "Re-engagement notifications". Counter starts at 5.
+
+Pass 1 (independent reviewer, read-only, own test database). Confirmed and fixed, each with a regression test:
+1. The minimum gap was one day longer than set (the stamp is a little after the run's start) and could make the
+   10-day message unreachable with larger gaps → slack of 6 h for a daily run
+   (`test_minimum_gap_is_exact_at_a_fixed_daily_run_time`).
+2. Saving the admin page with texts in Russian and Armenian always counted as a change and wrote an audit entry
+   (jsonb reorders keys) → texts sorted before comparing (`test_saving_without_changes_writes_nothing`).
+3. A member in quiet hours at run time had their turn used and never got the message → left for a later run,
+   turn not used (`test_quiet_hours_postpone_without_using_the_turn`, `test_delayed_delivery_in_quiet_hours_is_skipped`).
+4. "Returned" for likes was inflated (rows from before the release; active members pausing 5 minutes) → old
+   rows closed in the migration; a like counts as bringing someone back only if they had been away ≥ 1 day
+   (`test_like_return_counts_only_members_who_had_been_away`).
+5. Rollback left `reengagement` rows the older code cannot load → `down()` deletes them (rollback and re-migrate
+   checked).
+6. Code deployed before the migration would fail every like notification → built-in defaults until the table
+   exists (not covered by a test: a failed query inside the test transaction aborts it in PostgreSQL).
+
+Hardening (not counted): the member's turn is claimed atomically before queueing (overlapping runs); the
+registration nudge re-checks the under-18 lock at delivery. Also added: hidden/suspended/bot-blocked members get
+nothing; a restricted member's tap is not counted.
+
+Verification: 604 tests / 9,528 assertions pass, Pint passes, PHPStan at the 45-report baseline, composer audit
+clean, migration rolls back and re-applies.
+
+**Counter: 5 + 6 = 11.** One review pass so far; under the 5 + 1 rule 11 clean passes would still be needed.
+Not tested in the real Telegram app (no test bot token).

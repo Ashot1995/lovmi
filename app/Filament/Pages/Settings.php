@@ -67,7 +67,8 @@ class Settings extends Page
     /** @return array<string, array{string, int, int}> The general (non-monetisation) editable settings. */
     public static function editable(): array
     {
-        return array_diff_key(SettingsService::EDITABLE, FeatureSwitches::SETTINGS);
+        // Re-engagement settings are edited on their own page (Administration → Re-engagement).
+        return array_diff_key(SettingsService::EDITABLE, FeatureSwitches::SETTINGS, ['reengagement.min_interval_days' => true]);
     }
 
     /** Form state keys cannot contain dots. */

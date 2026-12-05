@@ -3,6 +3,7 @@
 namespace App\Jobs;
 
 use App\Enums\NotificationType;
+use App\Enums\UserStatus;
 use App\Models\Like;
 use App\Models\Notification;
 use App\Models\Profile;
@@ -12,6 +13,7 @@ use App\Services\BlockService;
 use App\Services\DiscoveryService;
 use App\Services\MatchService;
 use App\Services\Metrics;
+use App\Services\Reengagement;
 use App\Services\TelegramContact;
 use App\Support\Html;
 use App\Telegram\DefaultAvatar;
@@ -20,7 +22,6 @@ use App\Telegram\Keyboard;
 use App\Telegram\ProfileCard;
 use App\Telegram\TelegramApiException;
 use App\Telegram\TelegramClient;
-use Carbon\CarbonImmutable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Support\Facades\DB;
@@ -91,7 +92,7 @@ class SendNotification implements ShouldQueue
 
             return;
         }
-        $muted = ! $this->wanted($user, $notification->type);
+        $muted = ! $this->wanted($user, $notification->type, $payload);
         // A match is the only place a free member gets the other person's contact (the matches list is
         // Premium): with match notifications switched off it is still delivered, silently.
         // A 💌 message waits for an answer the same way: delivered silently too, never dropped.
@@ -109,8 +110,18 @@ class SendNotification implements ShouldQueue
             return;
         }
 
+        // Automatic messages the admin switched off since they were queued are not sent.
+        $kind = in_array($notification->type, [NotificationType::Reengagement, NotificationType::LikeReceived], true)
+            ? Reengagement::kindOf($notification->type, $payload) : null;
+        if ($kind !== null && ! app(Reengagement::class)->enabled($kind)) {
+            $this->finish($notification, 'skipped', 'disabled_by_admin');
+
+            return;
+        }
+
         $quiet = $this->inQuietHours($user);
-        if ($quiet && $notification->type === NotificationType::Reminder) {
+        if ($quiet && in_array($notification->type, [NotificationType::Reminder, NotificationType::Reengagement], true)) {
+            // (The daily run already leaves out members in quiet hours; this covers a delayed delivery.)
             $this->finish($notification, 'skipped', 'quiet_hours');
 
             return;
@@ -177,6 +188,9 @@ class SendNotification implements ShouldQueue
 
         $this->finish($notification, 'sent');
         $metrics->increment('notifications_sent');
+        if (in_array($notification->type, [NotificationType::Reengagement, NotificationType::LikeReceived], true)) {
+            app(Reengagement::class)->sent(Reengagement::kindOf($notification->type, $payload));
+        }
     }
 
     public function failed(?Throwable $e): void
@@ -193,7 +207,8 @@ class SendNotification implements ShouldQueue
 
     }
 
-    private function wanted(User $user, NotificationType $type): bool
+    /** @param  array<string, mixed>  $payload */
+    private function wanted(User $user, NotificationType $type, array $payload = []): bool
     {
         $prefs = $user->notificationPreferences;
 
@@ -202,7 +217,10 @@ class SendNotification implements ShouldQueue
             NotificationType::MatchCreated => $prefs?->matches ?? true,
             // Lovmi no longer relays messages; old rows of these types are skipped.
             NotificationType::MessageReceived, NotificationType::ContactShared => false,
-            NotificationType::Reminder => ($prefs?->reminders ?? true) && $user->isActive(),
+            // Re-engagement follows the "Reminders" switch too; the registration nudge only while still registering.
+            NotificationType::Reminder, NotificationType::Reengagement => ($prefs?->reminders ?? true)
+                && ($type === NotificationType::Reengagement && Reengagement::kindOf($type, $payload) === Reengagement::REGISTRATION
+                    ? $user->status === UserStatus::Registering : $user->isActive()),
             NotificationType::Moderation, NotificationType::Premium => true,
             NotificationType::SuperLike, NotificationType::LikeMessage => $prefs?->likes ?? true,
         };
@@ -210,20 +228,7 @@ class SendNotification implements ShouldQueue
 
     private function inQuietHours(User $user): bool
     {
-        $prefs = $user->notificationPreferences;
-        if ($prefs === null || $prefs->quiet_start === null || $prefs->quiet_end === null) {
-            return false;
-        }
-
-        try {
-            $hour = CarbonImmutable::now($prefs->timezone)->hour;
-        } catch (Throwable) {
-            $hour = CarbonImmutable::now('UTC')->hour;
-        }
-
-        return $prefs->quiet_start < $prefs->quiet_end
-            ? $hour >= $prefs->quiet_start && $hour < $prefs->quiet_end
-            : $hour >= $prefs->quiet_start || $hour < $prefs->quiet_end;
+        return (bool) $user->notificationPreferences?->isQuietNow();
     }
 
     /** @return array{0: string, 1: array|null, 2?: string|null, 3?: bool}|null [text, keyboard, optional photo file id, is a profile card (default avatar without a photo)] */
@@ -240,7 +245,25 @@ class SendNotification implements ShouldQueue
                     return null;
                 }
 
-                return [trans_choice('bot.notify.like', $count, ['count' => $count], $locale), Keyboard::inline([[[$t('buttons.see_likes'), 'menu:likes']]])];
+                // Never says who (Premium decides who may see the list); the button opens "who liked me".
+                $engage = app(Reengagement::class);
+
+                return [Html::e($engage->text(Reengagement::LIKE, $locale)), Keyboard::inline([[[$engage->buttonLabel(Reengagement::LIKE, $locale), 're:'.$notification->id]]])];
+
+            case NotificationType::Reengagement:
+                $engage = app(Reengagement::class);
+                $kind = Reengagement::kindOf($notification->type, $payload);
+                // Still true at delivery time: the member has not come back meanwhile, the registration is still
+                // unfinished, and there still is someone (new) to see.
+                if ($user->last_active_at !== null && isset($payload['idle_since']) && $user->last_active_at->getTimestamp() > (int) $payload['idle_since']) {
+                    return null;
+                }
+                if ($kind === Reengagement::REGISTRATION ? $user->status !== UserStatus::Registering || $user->underage_locked_at !== null
+                    : (! $user->isActive() || ! $engage->hasSomethingToShow($user->loadMissing(['profile', 'preferences']), $kind))) {
+                    return null;
+                }
+
+                return [Html::e($engage->text($kind, $locale)), Keyboard::inline([[[$engage->buttonLabel($kind, $locale), 're:'.$notification->id]]])];
 
             case NotificationType::MatchCreated:
                 // The match notification is the hand-over to Telegram: photo, name, @username and one

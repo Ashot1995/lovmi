@@ -93,6 +93,7 @@ class RegistrationTracker
                 $journey->update(['completed_at' => now(), 'last_activity_at' => now()] + $this->facts($user));
             });
         });
+        app(Reengagement::class)->registered($user);
     }
 
     /** @param  'cancelled'|'restarted'|'underage'|'deleted'  $reason */

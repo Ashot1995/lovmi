@@ -53,7 +53,11 @@ class NotificationService
     public function likeReceived(User $recipient, Like $like): void
     {
         $bucket = intdiv(now()->getTimestamp(), 1800);
-        $this->notify($recipient, NotificationType::LikeReceived, "like:{$recipient->id}:{$bucket}", ['from' => $like->liker_id]);
+        $this->notify($recipient, NotificationType::LikeReceived, "like:{$recipient->id}:{$bucket}", [
+            'from' => $like->liker_id,
+            // Away a day or more: the notification counts as re-engagement (admin panel → Re-engagement).
+            'away' => $recipient->last_active_at === null || $recipient->last_active_at->lt(now()->subDay()),
+        ]);
     }
 
     /** A Super Like is announced individually (not throttled like ordinary likes). */

@@ -141,3 +141,24 @@ sends requests to `https://api.telegram.org/bot<token>/test/<method>` (free test
   message and ❤️ Like back / ➡️ Skip / 🚫 Block / 🚩 Report (usable without Premium: the sender chose to be
   seen); no contact details before a match. The match notification repeats the message. A report against
   the sender stores the message for moderators (`reports.like_message`, separate from the reporter's words). There are no replies: after a match people talk on Telegram.
+
+## Re-engagement notifications (2026-12-05)
+
+`lovmi:maintain reminders` (daily 15:00 UTC) runs `App\Services\Reengagement::run()`:
+
+| Kind | When | Condition | Button |
+|---|---|---|---|
+| `inactive_10` | 10 days inactive (configurable) | someone to discover | 🔍 Discover people → browsing |
+| `inactive_5` | 5 days inactive | someone to discover | 🔍 Discover people → browsing |
+| `new_profiles` | 3 days inactive | a matching profile published since the last visit | ✨ See new people → browsing |
+| `registration` | 24 h after an unfinished registration stopped | a registration conversation in progress; once per attempt | 📝 Complete registration → resume |
+| `like` | when someone likes the member (≤ 1 per 30 min, existing) | a real pending like; never says who | ❤️ See who liked me → likes (Premium rules unchanged) |
+
+Day-based kinds are tried longest silence first; one message per member and run; at least
+`reengagement.min_interval_days` between two; each kind once per period of inactivity (dedupe key contains the
+last activity); only within 3 days after the threshold (`reengagement_catch_up_days`; 72 h for registrations),
+so long-silent members are not messaged when the feature starts or a threshold changes. Delivery re-checks
+everything: the member came back meanwhile, the kind was switched off, quiet hours, the "Reminders" switch,
+blocked bot. Buttons carry `re:<notification id>`: the tap is recorded once (only for the member's own
+notification), then the target opens through the normal routing (restricted accounts keep their limits).
+Admin texts are sent as plain text (HTML-escaped).

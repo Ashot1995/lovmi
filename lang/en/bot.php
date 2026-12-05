@@ -87,6 +87,8 @@ return [
         'invite' => '🎁 Invite friends',
         'keep_browsing' => '🔍 Discover people',
         'see_likes' => '❤️ See who liked me',
+        'see_new_people' => '✨ See new people',
+        'complete_registration' => '📝 Complete registration',
         'unmatch' => '💔 Unmatch',
         'edit_name' => '✏️ Name',
         'edit_age' => '🎂 Age',
@@ -273,8 +275,16 @@ return [
         'contact_unavailable' => '💬 Their Telegram contact is not available right now. Please check again later.',
         'contact_card' => '💞 <b>Your match with :name</b>',
     ],
+    // Re-engagement (automatic; admins may override each text in the panel).
+    'reengage' => [
+        'inactive_5' => '💜 Your soulmate might already be on Lovmi. Discover new people! ✨',
+        'like' => '❤️ Someone liked you!',
+        'new_profiles' => '✨ New connections are waiting for you!',
+        'registration' => '👋 Complete your registration and start meeting new people.',
+        'inactive_10' => '💌 Maybe today is the day you meet your special someone.',
+    ],
+
     'notify' => [
-        'like' => '{1} ❤️ Someone liked you!|[2,*] ❤️ :count people liked you!',
         'match' => "💞 <b>It's a match!</b>\n\nYou and :name liked each other. Conversations happen directly on Telegram.",
         'reminder' => 'Lovmi has people you could meet. Take a look?',
         'super_like' => '⭐ Someone sent you a Super Like!',

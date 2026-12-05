@@ -22,9 +22,12 @@ class DiscoveryService
      * Picks the best next candidate for the viewer, or null. One indexed query; the candidate set is
      * filtered and ranked in PostgreSQL and never loaded into PHP.
      *
+     * With $publishedAfter only profiles published after that moment are considered (re-engagement: "new
+     * connections" is said only when someone new really is there for this member).
+     *
      * @return array{profile: Profile, distance_km: float|null}|null
      */
-    public function next(User $viewer): ?array
+    public function next(User $viewer, ?\DateTimeInterface $publishedAfter = null): ?array
     {
         $profile = $viewer->profile;
         $prefs = $viewer->preferences;
@@ -61,6 +64,10 @@ class DiscoveryService
         }
 
         [$filterSql, $filterBindings] = $this->advancedFilters($viewer, $prefs);
+        if ($publishedAfter !== null) {
+            $filterSql .= ' AND p.published_at > :published_after';
+            $filterBindings['published_after'] = CarbonImmutable::instance($publishedAfter)->toDateTimeString();
+        }
         [$prioritySql, $priorityBindings] = $this->priorityTerms();
 
         // Age from the birth date (older profiles) or the entered age (see Profile::ageSql).

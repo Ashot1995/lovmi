@@ -172,3 +172,15 @@ most 3 are shown (`lovmi.profile.max_photos`); the database still allows the 6 t
 reporter, copied when the report is made, so it survives the like (e.g. after a block) and is never mixed
 with or overwritten by the reporter's own description.
 
+
+## Re-engagement (migration 2026_12_05_000001, additive)
+
+`reengagement_campaigns`: one row per kind (`inactive_5`, `like`, `new_profiles`, `registration`,
+`inactive_10`; CHECK on the key) with `enabled`, `threshold` (days, or hours for `registration`; 1–720) and
+`texts` (jsonb: admin overrides per language; missing = the built-in translation), `updated_by_id`.
+`notifications.clicked_at / returned_at / converted_at`: the button was tapped; the member used the bot within 7
+days after the message; a registration was completed within 7 days after the registration nudge. Partial index
+`notifications_awaiting_return` (user, sent) for the return check. The admin figures come from daily
+`metric_counters` (`reengage_sent:<kind>`, `reengage_clicked:<kind>`, `reengage_returned:<kind>`,
+`reengage_registered:registration`), which hold no member identifiers and outlive the 30-day notification prune.
+The minimum gap between two automatic messages is the setting `reengagement.min_interval_days` (default 2).

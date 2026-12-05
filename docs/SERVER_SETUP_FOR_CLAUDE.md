@@ -248,7 +248,7 @@ The scheduled tasks are in `routes/console.php`:
 - payments sweeper: every 5 minutes;
 - reconcile: 04:10;
 - prune: 03:30;
-- reminders: 15:00;
+- reminders (re-engagement messages): 15:00;
 - failed-job prune: daily.
 
 **Never** run `telegram:poll` on the server. The webhook replaces it.

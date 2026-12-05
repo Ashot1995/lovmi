@@ -2,7 +2,6 @@
 
 namespace App\Console\Commands;
 
-use App\Enums\NotificationType;
 use App\Http\Controllers\Admin\ExportController;
 use App\Jobs\SendNotification;
 use App\Models\User;
@@ -10,9 +9,8 @@ use App\Monetization\PaymentProcessor;
 use App\Monetization\Reconciliation;
 use App\Monetization\SubscriptionService;
 use App\Services\AccountDeletionService;
-use App\Services\DiscoveryService;
 use App\Services\ModerationService;
-use App\Services\NotificationService;
+use App\Services\Reengagement;
 use App\Telegram\TelegramClient;
 use App\Telegram\UpdateProcessor;
 use Illuminate\Console\Command;
@@ -78,32 +76,14 @@ class Maintenance extends Command
         return self::SUCCESS;
     }
 
-    /** Optional, honest reminders: only when there really is someone new to see, at most weekly. */
+    /**
+     * Re-engagement messages (inactivity, new profiles, unfinished registration): honest, at most one per
+     * member and run, configured in the admin panel. See App\Services\Reengagement.
+     */
     private function reminders(): int
     {
-        $after = (int) config('lovmi.notifications.reminder_after_days');
-        $interval = (int) config('lovmi.notifications.reminder_min_interval_days');
-        $discovery = app(DiscoveryService::class);
-        $notifications = app(NotificationService::class);
-        $sent = 0;
-
-        User::query()->where('status', 'active')->whereNull('bot_blocked_at')->whereNotNull('telegram_id')
-            ->where('last_active_at', '<', now()->subDays($after))
-            ->where(fn ($query) => $query->whereNull('last_reminded_at')->orWhere('last_reminded_at', '<', now()->subDays($interval)))
-            ->whereHas('notificationPreferences', fn ($query) => $query->where('reminders', true))
-            ->with(['profile', 'preferences'])
-            ->chunkById(200, function ($users) use ($discovery, $notifications, &$sent) {
-                foreach ($users as $user) {
-                    if ($discovery->next($user) === null) {
-                        continue;
-                    }
-                    $user->forceFill(['last_reminded_at' => now()])->save();
-                    $notifications->notify($user, NotificationType::Reminder, 'reminder:'.$user->id.':'.now()->format('o-W'));
-                    $sent++;
-                }
-            });
-
-        $this->line("reminders queued: {$sent}");
+        $sent = app(Reengagement::class)->run();
+        $this->line('re-engagement queued: '.collect($sent)->map(fn (int $n, string $kind) => "{$kind} {$n}")->implode(', '));
 
         return self::SUCCESS;
     }

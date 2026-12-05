@@ -155,9 +155,16 @@ activated (first like). One attribution per new account; no self-referral; retur
 not attributed. No rewards.
 
 ### 4.11 Notifications
-New like, match, chat message, moderation decision, account restriction, optional inactivity
-reminder (at most one per 7 days, on by default, can be switched off). Queued, idempotent, respect
-preferences; during quiet hours messages arrive silently and reminders are not sent.
+New like, match, 💌 message, moderation decision, account restriction, and automatic re-engagement
+(2026-12-05, replaces the weekly reminder): 5 and 10 days of inactivity, new matching profiles since the last
+visit, an unfinished registration (once per attempt) and "someone liked you" — each with a button, only when
+it is true (someone to discover, a profile really published since, a real pending like, a real unfinished
+registration). At most one automatic message per member per daily run, at least 2 days apart (configurable),
+each kind once per inactivity period, never to members silent for much longer than the threshold. Texts (en,
+ru, hy), thresholds and switches per kind are edited in the admin panel (Administration → Re-engagement),
+which also shows sent, clicked, returned and completed registrations. Queued, idempotent, respect
+preferences ("Reminders" switch); during quiet hours messages arrive silently and re-engagement messages are
+not sent.
 
 ### 4.12 Admin panel
 Filament panel at `/admin`, separate `admin_users` with TOTP two-factor (optional since 2026-11-29), roles and

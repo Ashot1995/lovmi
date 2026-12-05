@@ -28,6 +28,8 @@ class Settings
         'orders.ttl_minutes' => ['lovmi.monetization.order_ttl_minutes', 5, 1440],
         // Registration funnel: a registration without any activity for this long counts as abandoned.
         'registration.abandon_after_hours' => ['lovmi.registration.abandon_after_hours', 1, 720], // ≤ 30-day prune of unfinished registrations
+        // Re-engagement: minimum days between two automatic messages to one member.
+        'reengagement.min_interval_days' => ['lovmi.notifications.reengagement_min_interval_days', 1, 30],
     ];
 
     public function int(string $key): int
