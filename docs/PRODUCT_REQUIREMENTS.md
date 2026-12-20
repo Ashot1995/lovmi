@@ -157,12 +157,15 @@ not attributed. No rewards.
 ### 4.11 Notifications
 New like, match, 💌 message, moderation decision, account restriction, and automatic re-engagement
 (2026-12-05, replaces the weekly reminder): 5 and 10 days of inactivity, new matching profiles since the last
-visit, an unfinished registration (once per attempt) and "someone liked you" — each with a button, only when
+visit, an unfinished registration (every 24 hours while the status stays `registering`, since 2026-12-20) and "someone liked you" — each with a button, only when
 it is true (someone to discover, a profile really published since, a real pending like, a real unfinished
 registration). At most one automatic message per member per daily run, at least 2 days apart (configurable),
-each kind once per inactivity period, never to members silent for much longer than the threshold. Texts (en,
-ru, hy), thresholds and switches per kind are edited in the admin panel (Administration → Re-engagement),
-which also shows sent, clicked, returned and completed registrations. Queued, idempotent, respect
+each kind once per inactivity period. Since 2026-12-20 the reminders continue after day 10 for as long as the
+member stays away: days 14, 20, 30, 45, 60, then every 30 days, each for a reason that is true (a waiting
+like, new matching profiles, someone to discover), reasons and texts taking turns; they end when the member
+returns, switches reminders off, blocks the bot or the account is no longer active. Texts (en,
+ru, hy), thresholds, the ongoing schedule and switches per kind are edited in the admin panel (Administration →
+Re-engagement), which also shows sent, failed, clicked, returned and completed registrations. Queued, idempotent, respect
 preferences ("Reminders" switch); during quiet hours messages arrive silently and re-engagement messages are
 not sent.
 

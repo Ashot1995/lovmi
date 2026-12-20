@@ -30,6 +30,10 @@ class Settings
         'registration.abandon_after_hours' => ['lovmi.registration.abandon_after_hours', 1, 720], // ≤ 30-day prune of unfinished registrations
         // Re-engagement: minimum days between two automatic messages to one member.
         'reengagement.min_interval_days' => ['lovmi.notifications.reengagement_min_interval_days', 1, 30],
+        // Ongoing reminders: the day of inactivity they start at, and the days between two once the first
+        // steps (config: reengagement_ongoing_gaps_days) are over.
+        'reengagement.ongoing_start_days' => ['lovmi.notifications.reengagement_ongoing_start_days', 1, 90],
+        'reengagement.ongoing_repeat_days' => ['lovmi.notifications.reengagement_ongoing_repeat_days', 7, 90],
     ];
 
     public function int(string $key): int

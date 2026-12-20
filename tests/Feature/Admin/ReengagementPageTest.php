@@ -101,4 +101,42 @@ class ReengagementPageTest extends AdminTestCase
         $this->signIn('super_admin');
         $this->get('/admin/settings')->assertOk()->assertDontSee('Reengagement');
     }
+
+    public function test_ongoing_reminders_are_shown_with_their_failures_and_can_be_configured(): void
+    {
+        app(Metrics::class)->increment('reengage_sent:ongoing_likes', 8);
+        app(Metrics::class)->increment('reengage_failed:ongoing_likes', 3);
+        $admin = $this->signIn('super_admin');
+
+        $this->get('/admin/re-engagement')->assertOk()->assertSee('Failed')
+            ->assertSee('Ongoing reminder: a like is waiting')->assertSee('Ongoing reminder: new profiles')->assertSee('Ongoing reminder: people to discover');
+        $this->assertSame(3, Livewire::test(ReengagementPage::class)->instance()->stats()['ongoing_likes']['failed']);
+
+        Livewire::test(ReengagementPage::class)
+            ->assertSet('data.ongoing_start_days', 14)->assertSet('data.ongoing_repeat_days', 30)
+            ->set('data.ongoing_start_days', 0)->call('save')->assertHasErrors(['data.ongoing_start_days'])
+            ->set('data.ongoing_start_days', 14)->set('data.ongoing_repeat_days', 6)->call('save')->assertHasErrors(['data.ongoing_repeat_days'])
+            ->set('data.ongoing_repeat_days', 30)->set('data.ongoing_discover.hy_2', str_repeat('a', 501))->call('save')->assertHasErrors(['data.ongoing_discover.hy_2']);
+
+        Livewire::test(ReengagementPage::class)
+            ->set('data.ongoing_start_days', 12)
+            ->set('data.ongoing_repeat_days', 21)
+            ->set('data.ongoing_discover.hy_2', '  Կարոտել ենք  ')
+            ->set('data.ongoing_likes.enabled', false)
+            ->call('save')->assertHasNoErrors();
+
+        $engage = app(Reengagement::class);
+        $engage->forget();
+        $this->assertSame(12, app(SettingsService::class)->int('reengagement.ongoing_start_days'));
+        $this->assertSame(21, app(SettingsService::class)->int('reengagement.ongoing_repeat_days'));
+        $this->assertSame('Կարոտել ենք', $engage->text('ongoing_discover', 'hy', 1));
+        $this->assertStringContainsString('Lovmi', $engage->text('ongoing_discover', 'hy', 0));
+        $this->assertFalse($engage->enabled('ongoing_likes'));
+        $this->assertTrue($engage->enabled('ongoing_discover'));
+        $this->assertAudited('reengagement.update', $admin->id);
+
+        // Shown again as saved, and saving it unchanged writes nothing.
+        Livewire::test(ReengagementPage::class)->assertSet('data.ongoing_discover.hy_2', 'Կարոտել ենք')
+            ->call('save')->assertNotified('Nothing changed.');
+    }
 }

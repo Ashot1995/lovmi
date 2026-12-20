@@ -84,6 +84,12 @@ return [
         // A day-based message is sent only within this many days after its threshold is reached (members
         // inactive for months are not suddenly messaged when a threshold is changed or the feature starts).
         'reengagement_catch_up_days' => 3,
+        // Ongoing reminders for members who stay away after the messages above: the first one on this day of
+        // inactivity, the next ones after these gaps (14, 20, 30, 45, 60), then one every "repeat" days (90,
+        // 120, …) until the member returns. Start and repeat are edited in the admin panel.
+        'reengagement_ongoing_start_days' => 14,
+        'reengagement_ongoing_gaps_days' => [6, 10, 15, 15],
+        'reengagement_ongoing_repeat_days' => 30,
         'default_timezone' => 'Asia/Yerevan',
     ],
 

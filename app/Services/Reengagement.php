@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Enums\NotificationType;
 use App\Models\User;
+use App\Monetization\Features;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -15,8 +16,12 @@ use Throwable;
  * never invented. At most one automatic message per run and member, a minimum gap between two of them, each
  * kind once per period of inactivity, members' "Reminders" switch and quiet hours respected.
  *
- * Tracking (admin panel → Re-engagement): daily counters per kind (sent, clicked, returned, registrations
- * completed). The counters hold no member identifiers; the notification row keeps the moments for 30 days.
+ * After those, the ongoing reminders keep going for as long as the member stays away (see ongoingStep()):
+ * one per step of the schedule, each for a reason that is true at that moment, the reasons and their texts
+ * taking turns so that two messages in a row are never the same.
+ *
+ * Tracking (admin panel → Re-engagement): daily counters per kind (sent, failed, clicked, returned,
+ * registrations completed). The counters hold no member identifiers; the notification row keeps the moments for 30 days.
  */
 class Reengagement
 {
@@ -30,6 +35,18 @@ class Reengagement
 
     public const INACTIVE_10 = 'inactive_10';
 
+    public const ONGOING_LIKES = 'ongoing_likes';
+
+    public const ONGOING_NEW_PROFILES = 'ongoing_new_profiles';
+
+    public const ONGOING_DISCOVER = 'ongoing_discover';
+
+    /** The ongoing reminders' reasons, in the order they take turns. */
+    public const ONGOING = [self::ONGOING_LIKES, self::ONGOING_NEW_PROFILES, self::ONGOING_DISCOVER];
+
+    /** Texts per ongoing reason and language; they alternate from one step to the next. */
+    public const ONGOING_VARIANTS = 2;
+
     /**
      * key => [threshold unit, default threshold, button translation key, where the button leads]. Order is the
      * admin panel's order; the daily run tries the day-based kinds by DAY_PRIORITY.
@@ -40,13 +57,16 @@ class Reengagement
         self::NEW_PROFILES => ['days', 3, 'buttons.see_new_people', 'search'],
         self::REGISTRATION => ['hours', 24, 'buttons.complete_registration', 'start'],
         self::INACTIVE_10 => ['days', 10, 'buttons.keep_browsing', 'search'],
+        self::ONGOING_LIKES => [null, null, 'buttons.see_likes', 'likes'],
+        self::ONGOING_NEW_PROFILES => [null, null, 'buttons.see_new_people', 'search'],
+        self::ONGOING_DISCOVER => [null, null, 'buttons.keep_browsing', 'search'],
     ];
 
     /** The longest silence first: one message per run, the most fitting one. */
     private const DAY_PRIORITY = [self::INACTIVE_10, self::INACTIVE_5, self::NEW_PROFILES];
 
-    /** A registration nudge is sent only within this many hours after its threshold (no sudden old ones). */
-    public const REGISTRATION_CATCH_UP_HOURS = 72;
+    /** An unfinished registration is reminded again after this many hours, for as long as it stays unfinished. */
+    public const REGISTRATION_REPEAT_HOURS = 24;
 
     /** "Returned": the member was active within this many days after the message. */
     public const RETURN_WINDOW_DAYS = 7;
@@ -101,10 +121,67 @@ class Reengagement
         return (int) ($this->campaigns()[$kind]['threshold'] ?? self::KINDS[$kind][1] ?? 1);
     }
 
-    /** The admin's text for this language, or the built-in translation. Plain text (escaped when sent). */
-    public function text(string $kind, string $locale): string
+    /**
+     * The admin's text for this language, or the built-in translation. Plain text (escaped when sent).
+     * $variant picks one of an ongoing reason's texts (0 = the first).
+     */
+    public function text(string $kind, string $locale, int $variant = 0): string
     {
-        return $this->campaigns()[$kind]['texts'][$locale] ?? (string) __('bot.reengage.'.$kind, [], $locale);
+        $suffix = self::variantSuffix($kind, $variant);
+
+        return $this->campaigns()[$kind]['texts'][$locale.$suffix] ?? (string) __('bot.reengage.'.$kind.$suffix, [], $locale);
+    }
+
+    /** '' for the first text of a kind, '_2' for an ongoing reason's second one. */
+    public static function variantSuffix(string $kind, int $variant): string
+    {
+        $variant = in_array($kind, self::ONGOING, true) ? $variant % self::ONGOING_VARIANTS : 0;
+
+        return $variant > 0 ? '_'.($variant + 1) : '';
+    }
+
+    /**
+     * The ongoing schedule's step a member idle for $idle days is on: [step number from 0, its day], or null
+     * before the first step. The days are the start, then the configured gaps, then one every "repeat" days
+     * for as long as the member stays away.
+     *
+     * @return array{0: int, 1: int}|null
+     */
+    public function ongoingStep(float $idle): ?array
+    {
+        $day = $this->settings->int('reengagement.ongoing_start_days');
+        if ($idle < $day) {
+            return null;
+        }
+        $gaps = array_values(array_filter(array_map('intval', (array) config('lovmi.notifications.reengagement_ongoing_gaps_days')), fn (int $gap) => $gap > 0));
+        $repeat = $this->settings->int('reengagement.ongoing_repeat_days');
+        for ($step = 0; ; $step++) {
+            $next = $day + ($gaps[$step] ?? $repeat);
+            if ($idle < $next) {
+                return [$step, $day];
+            }
+            $day = $next;
+        }
+    }
+
+    /**
+     * The reason and text for an ongoing step: the reasons take turns (the step decides which is tried first),
+     * and only one that is true for this member now is used. Null when there is nothing true to say.
+     *
+     * @param  list<string>  $kinds  the enabled ongoing kinds
+     * @return array{0: string, 1: int}|null [kind, text variant]
+     */
+    private function ongoingReason(User $user, int $step, array $kinds): ?array
+    {
+        $count = count(self::ONGOING);
+        for ($i = 0; $i < $count; $i++) {
+            $kind = self::ONGOING[($step + $i) % $count];
+            if (in_array($kind, $kinds, true) && $this->hasSomethingToShow($user, $kind)) {
+                return [$kind, $step % self::ONGOING_VARIANTS];
+            }
+        }
+
+        return null;
     }
 
     public function buttonLabel(string $kind, string $locale): string
@@ -127,11 +204,16 @@ class Reengagement
     private function runInactive(array &$sent): void
     {
         $kinds = array_values(array_filter(self::DAY_PRIORITY, fn (string $kind) => $this->enabled($kind)));
-        if ($kinds === []) {
+        $ongoing = array_values(array_filter(self::ONGOING, fn (string $kind) => $this->enabled($kind)));
+        if ($kinds === [] && $ongoing === []) {
             return;
         }
         $catchUp = max(1, (int) config('lovmi.notifications.reengagement_catch_up_days'));
         $thresholds = array_map(fn (string $kind) => $this->threshold($kind), $kinds);
+        $shortest = $thresholds;
+        if ($ongoing !== []) {
+            $shortest[] = $this->settings->int('reengagement.ongoing_start_days');
+        }
         $interval = $this->settings->int('reengagement.min_interval_days');
         $now = CarbonImmutable::now();
         // The run is daily at a fixed time, and a member is stamped a little after it starts: with slack, "2 days"
@@ -139,32 +221,51 @@ class Reengagement
         $lastAllowed = $now->subDays($interval)->addHours(6);
 
         User::query()->where('status', 'active')->whereNull('bot_blocked_at')->whereNotNull('telegram_id')
-            ->where('last_active_at', '<=', $now->subDays(min($thresholds)))
-            ->where('last_active_at', '>', $now->subDays(max($thresholds) + $catchUp))
+            ->where('last_active_at', '<=', $now->subDays(min($shortest)))
+            // Without ongoing reminders nobody silent for longer than the last threshold is looked at.
+            ->when($ongoing === [], fn ($query) => $query->where('last_active_at', '>', $now->subDays(max($thresholds) + $catchUp)))
             ->where(fn ($query) => $query->whereNull('last_reminded_at')->orWhere('last_reminded_at', '<=', $lastAllowed))
             ->whereHas('notificationPreferences', fn ($query) => $query->where('reminders', true))
-            ->with(['profile', 'preferences', 'notificationPreferences'])
-            ->chunkById(200, function ($users) use ($kinds, $catchUp, $now, $lastAllowed, &$sent) {
+            ->chunkById(200, function ($users) use ($kinds, $ongoing, $catchUp, $now, $lastAllowed, &$sent) {
                 foreach ($users as $user) {
+                    $idle = $user->last_active_at->diffInSeconds($now, true) / 86400;
+                    // What is due for this long a silence: an ongoing step first (the longest silence), then the
+                    // day-based kinds. Most long-silent members are between two steps: nothing more is read for them.
+                    $step = $ongoing === [] ? null : $this->ongoingStep($idle);
+                    if ($step !== null && $idle >= $step[1] + $catchUp) {
+                        $step = null;
+                    }
+                    $due = array_values(array_filter($kinds, fn (string $kind) => $idle >= $this->threshold($kind) && $idle < $this->threshold($kind) + $catchUp));
+                    if ($step === null && $due === []) {
+                        continue;
+                    }
+                    $user->loadMissing(['profile', 'preferences', 'notificationPreferences']);
                     // In quiet hours now: not this time (a later run within the window still can), turn not used.
                     if ($user->notificationPreferences?->isQuietNow()) {
                         continue;
                     }
-                    $idle = $user->last_active_at->diffInSeconds($now, true) / 86400;
-                    foreach ($kinds as $kind) {
-                        $threshold = $this->threshold($kind);
-                        if ($idle < $threshold || $idle >= $threshold + $catchUp) {
-                            continue;
+                    // [kind, dedupe key, payload extras] in the order they are tried; the first one possible is sent.
+                    $candidates = [];
+                    if ($step !== null) {
+                        // One message per step, whichever reason it carries.
+                        $key = 're:ongoing:'.$user->id.':'.$user->last_active_at->getTimestamp().':'.$step[0];
+                        $reason = DB::table('notifications')->where('dedupe_key', $key)->exists() ? null : $this->ongoingReason($user, $step[0], $ongoing);
+                        if ($reason !== null) {
+                            $candidates[] = [$reason[0], $key, ['step' => $step[0], 'variant' => $reason[1]]];
                         }
-                        $key = $this->periodKey($kind, $user);
-                        if (DB::table('notifications')->where('dedupe_key', $key)->exists() || ! $this->hasSomethingToShow($user, $kind)) {
+                    }
+                    foreach ($due as $kind) {
+                        $candidates[] = [$kind, $this->periodKey($kind, $user), []];
+                    }
+                    foreach ($candidates as [$kind, $key, $extra]) {
+                        if ($extra === [] && (DB::table('notifications')->where('dedupe_key', $key)->exists() || ! $this->hasSomethingToShow($user, $kind))) {
                             continue;
                         }
                         // Claims the member's turn first (a second, overlapping run finds it taken).
                         $claimed = User::query()->whereKey($user->id)
                             ->where(fn ($query) => $query->whereNull('last_reminded_at')->orWhere('last_reminded_at', '<=', $lastAllowed))
                             ->update(['last_reminded_at' => now()]);
-                        if ($claimed === 1 && $this->queue($user, $kind, $key)) {
+                        if ($claimed === 1 && $this->queue($user, $kind, $key, $extra)) {
                             $sent[$kind]++;
                         }
                         break; // one message per member and run
@@ -173,29 +274,38 @@ class Reengagement
             });
     }
 
-    /** @param  array<string, int>  $sent */
+    /**
+     * Unfinished registrations: a reminder once the member has been away for the threshold, then one every
+     * REGISTRATION_REPEAT_HOURS for as long as the status stays "registering" (it ends with the registration
+     * itself, a restriction, a blocked bot, the member's "Reminders" switch, or the prune of abandoned ones).
+     *
+     * @param  array<string, int>  $sent
+     */
     private function runRegistration(array &$sent): void
     {
         if (! $this->enabled(self::REGISTRATION)) {
             return;
         }
-        $hours = $this->threshold(self::REGISTRATION);
         $now = CarbonImmutable::now();
+        // An hour of slack: the run is daily at a fixed time and a member is stamped a little after it starts.
+        $lastAllowed = $now->subHours(self::REGISTRATION_REPEAT_HOURS - 1);
+        $due = fn ($query) => $query->whereNull('last_reminded_at')->orWhere('last_reminded_at', '<=', $lastAllowed);
 
         User::query()->where('status', 'registering')->whereNull('bot_blocked_at')->whereNotNull('telegram_id')
             ->whereNull('underage_locked_at')
-            ->where('last_active_at', '<=', $now->subHours($hours))
-            ->where('last_active_at', '>', $now->subHours($hours + self::REGISTRATION_CATCH_UP_HOURS))
-            // Only a registration that really is under way (a registration conversation in progress).
-            ->whereExists(fn ($query) => $query->selectRaw('1')->from('conversation_states')
-                ->whereColumn('conversation_states.user_id', 'users.id')->where('conversation_states.flow', 'registration'))
-            ->chunkById(200, function ($users) use (&$sent) {
+            ->where('last_active_at', '<=', $now->subHours($this->threshold(self::REGISTRATION)))
+            ->where($due)
+            ->with('notificationPreferences')
+            ->chunkById(200, function ($users) use ($now, $due, &$sent) {
                 foreach ($users as $user) {
-                    // Once per registration attempt (a new attempt is a new journey).
-                    $journey = DB::table('registration_journeys')->where('user_id', $user->id)
-                        ->whereNull('completed_at')->whereNull('ended_at')->value('id');
-                    $key = 're:'.self::REGISTRATION.':'.($journey !== null ? 'j'.$journey : 'u'.$user->id.':'.$user->created_at?->getTimestamp());
-                    if ($this->queue($user, self::REGISTRATION, $key)) {
+                    $prefs = $user->notificationPreferences;
+                    // Switched off, or quiet hours now: not this time (the turn is not used).
+                    if ($prefs !== null && (! $prefs->reminders || $prefs->isQuietNow())) {
+                        continue;
+                    }
+                    // Never twice in the same period: the claim, and one row per member and day.
+                    $claimed = User::query()->whereKey($user->id)->where('status', 'registering')->where($due)->update(['last_reminded_at' => now()]);
+                    if ($claimed === 1 && $this->queue($user, self::REGISTRATION, 're:'.self::REGISTRATION.':'.$user->id.':'.$now->format('Ymd'))) {
                         $sent[self::REGISTRATION]++;
                     }
                 }
@@ -208,26 +318,30 @@ class Reengagement
         return 're:'.$kind.':'.$user->id.':'.$user->last_active_at?->getTimestamp();
     }
 
-    private function queue(User $user, string $kind, string $key): bool
+    /** @param  array<string, int>  $extra  an ongoing reminder's step and text variant */
+    private function queue(User $user, string $kind, string $key, array $extra = []): bool
     {
         $queued = $this->notifications->notify($user, NotificationType::Reengagement, $key, [
             'kind' => $kind,
             // The activity this message refers to: if the member comes back before it is delivered, it is dropped.
             'idle_since' => $user->last_active_at?->getTimestamp(),
-        ]);
+        ] + $extra);
 
         return $queued;
     }
 
     /**
      * Never an empty promise: "discover people" only when there is someone to discover now, "new connections"
-     * only when a matching profile was published after the member's last visit.
+     * only when a matching profile was published after the member's last visit, "someone liked you" only while
+     * a like really is waiting for the member and "who liked me" can be opened.
      */
     public function hasSomethingToShow(User $user, string $kind): bool
     {
         return match ($kind) {
-            self::NEW_PROFILES => $user->last_active_at !== null && $this->discovery->next($user, $user->last_active_at) !== null,
-            self::INACTIVE_5, self::INACTIVE_10 => $this->discovery->next($user) !== null,
+            self::NEW_PROFILES, self::ONGOING_NEW_PROFILES => $user->last_active_at !== null && $this->discovery->next($user, $user->last_active_at) !== null,
+            self::INACTIVE_5, self::INACTIVE_10, self::ONGOING_DISCOVER => $this->discovery->next($user) !== null,
+            self::ONGOING_LIKES => $user->isActive() && app(Features::class)->mode('who_liked_me') !== 'disabled'
+                && $this->discovery->receivedLikes($user)->exists(),
             default => true,
         };
     }
@@ -295,6 +409,12 @@ class Reengagement
     public function sent(string $kind): void
     {
         $this->metrics->increment('reengage_sent:'.$kind);
+    }
+
+    /** A message that could not be delivered: Telegram refused it, or the member has blocked the bot. */
+    public function failed(string $kind): void
+    {
+        $this->metrics->increment('reengage_failed:'.$kind);
     }
 
     /** @param  array<string, mixed>  $payload */

@@ -151,14 +151,39 @@ sends requests to `https://api.telegram.org/bot<token>/test/<method>` (free test
 | `inactive_10` | 10 days inactive (configurable) | someone to discover | 🔍 Discover people → browsing |
 | `inactive_5` | 5 days inactive | someone to discover | 🔍 Discover people → browsing |
 | `new_profiles` | 3 days inactive | a matching profile published since the last visit | ✨ See new people → browsing |
-| `registration` | 24 h after an unfinished registration stopped | a registration conversation in progress; once per attempt | 📝 Complete registration → resume |
+| `registration` | 24 h after the member stopped (configurable), then every 24 h (2026-12-20) | status `registering`, no under-18 lock; until the registration is completed or the status changes | 📝 Complete registration → resume |
 | `like` | when someone likes the member (≤ 1 per 30 min, existing) | a real pending like; never says who | ❤️ See who liked me → likes (Premium rules unchanged) |
 
 Day-based kinds are tried longest silence first; one message per member and run; at least
 `reengagement.min_interval_days` between two; each kind once per period of inactivity (dedupe key contains the
-last activity); only within 3 days after the threshold (`reengagement_catch_up_days`; 72 h for registrations),
+last activity); only within 3 days after the threshold (`reengagement_catch_up_days`; not for registrations:
+every member with status `registering` is reminded daily, never twice within 24 hours, key `re:registration:<user>:<day>`),
 so long-silent members are not messaged when the feature starts or a threshold changes. Delivery re-checks
 everything: the member came back meanwhile, the kind was switched off, quiet hours, the "Reminders" switch,
 blocked bot. Buttons carry `re:<notification id>`: the tap is recorded once (only for the member's own
 notification), then the target opens through the normal routing (restricted accounts keep their limits).
 Admin texts are sent as plain text (HTML-escaped).
+
+### Ongoing reminders (2026-12-20)
+
+After the messages above the reminders do not stop. For as long as a member stays away, the same daily run
+sends one reminder per step of the ongoing schedule: day 14 of inactivity (`reengagement.ongoing_start_days`),
+then 6, 10, 15 and 15 days later (`reengagement_ongoing_gaps_days` in config: days 20, 30, 45, 60), then one
+every `reengagement.ongoing_repeat_days` (30: days 90, 120, …). There is no last step: they end when the
+member is active again (the whole schedule starts over from the new last activity), switches "Reminders" off,
+blocks the bot, or the account is no longer active.
+
+| Kind (reason) | Condition, checked when queued and again at delivery | Button |
+|---|---|---|
+| `ongoing_likes` | a like is waiting for the member and "who liked me" is not disabled; never says who | ❤️ See who liked me → likes |
+| `ongoing_new_profiles` | a matching profile published since the member's last activity | ✨ See new people → browsing |
+| `ongoing_discover` | someone to discover | 🔍 Discover people → browsing |
+
+Rotation: step *n* tries the reasons starting with number *n* mod 3 in the order above and uses the first
+that is enabled and true; each reason has two texts per language and step *n* uses text *n* mod 2, so two
+reminders in a row never have the same text. No true reason: nothing is sent and the turn is not used (the
+next runs within the step's 3-day window try again). One message per step (dedupe key
+`re:ongoing:<user>:<last activity>:<step>`); the minimum gap, quiet hours, the "Reminders" switch and the
+one-message-per-run rule apply as above. A step missed for longer than its window is skipped, so members
+already away for months get their first reminder at their next step, not all on the first day.
+Members silent for a long time are read by the daily run every day (only those on a step are processed further).

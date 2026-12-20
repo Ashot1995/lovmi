@@ -68,7 +68,7 @@ class Settings extends Page
     public static function editable(): array
     {
         // Re-engagement settings are edited on their own page (Administration → Re-engagement).
-        return array_diff_key(SettingsService::EDITABLE, FeatureSwitches::SETTINGS, ['reengagement.min_interval_days' => true]);
+        return array_filter(array_diff_key(SettingsService::EDITABLE, FeatureSwitches::SETTINGS), fn (string $key) => ! str_starts_with($key, 'reengagement.'), ARRAY_FILTER_USE_KEY);
     }
 
     /** Form state keys cannot contain dots. */

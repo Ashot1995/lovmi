@@ -44,11 +44,24 @@ class ReengagementPage extends Page
         Reengagement::INACTIVE_5 => ['First inactivity message', 'Sent after this many days without activity, if there is someone to discover.'],
         Reengagement::LIKE => ['New like received', 'Sent when someone likes the member (at most one per 30 minutes; never says who).'],
         Reengagement::NEW_PROFILES => ['New matching profiles', 'Sent after this many days without activity, only if a matching profile was published since the member\'s last visit.'],
-        Reengagement::REGISTRATION => ['Incomplete registration', 'Sent once per registration attempt, this many hours after the member stopped.'],
+        Reengagement::REGISTRATION => ['Incomplete registration', 'Sent to everyone whose registration is unfinished: first this many hours after the member stopped, then every '.Reengagement::REGISTRATION_REPEAT_HOURS.' hours until it is completed.'],
         Reengagement::INACTIVE_10 => ['Second inactivity message', 'Sent after this many days without activity, if there is someone to discover.'],
+        Reengagement::ONGOING_LIKES => ['Ongoing reminder: a like is waiting', 'One of the ongoing reminders\' reasons. Used only while a like really is waiting for the member; never says who.'],
+        Reengagement::ONGOING_NEW_PROFILES => ['Ongoing reminder: new profiles', 'One of the ongoing reminders\' reasons. Used only if a matching profile was published since the member\'s last visit.'],
+        Reengagement::ONGOING_DISCOVER => ['Ongoing reminder: people to discover', 'One of the ongoing reminders\' reasons. Used only if there is someone to discover.'],
     ];
 
     private const LOCALES = ['en' => 'English', 'ru' => 'Russian', 'hy' => 'Armenian'];
+
+    /** General settings: field => [setting key, label, help]. */
+    private const GENERAL = [
+        'min_interval_days' => ['reengagement.min_interval_days', 'Minimum days between two automatic messages to one member',
+            'Applies to the inactivity, new-profile and ongoing messages.'],
+        'ongoing_start_days' => ['reengagement.ongoing_start_days', 'Ongoing reminders: first one after this many days without activity',
+            'The next ones follow 6, 10, 15 and 15 days apart (with the default 14: days 14, 20, 30, 45, 60).'],
+        'ongoing_repeat_days' => ['reengagement.ongoing_repeat_days', 'Ongoing reminders: afterwards one every this many days',
+            'Until the member returns, switches reminders off or blocks the bot.'],
+    ];
 
     public const TEXT_MAX = 500;
 
@@ -76,15 +89,36 @@ class ReengagementPage extends Page
         }
         $engage = app(Reengagement::class);
         $engage->forget();
-        $state = ['min_interval_days' => app(SettingsService::class)->int('reengagement.min_interval_days')];
+        $state = [];
+        foreach (self::GENERAL as $field => [$setting]) {
+            $state[$field] = app(SettingsService::class)->int($setting);
+        }
         foreach ($engage->campaigns() as $kind => $campaign) {
-            $state[$kind] = ['enabled' => $campaign['enabled'], 'threshold' => $campaign['threshold']]
-                + array_map(fn () => null, self::LOCALES);
-            foreach (array_keys(self::LOCALES) as $locale) {
-                $state[$kind][$locale] = $campaign['texts'][$locale] ?? null;
+            $state[$kind] = ['enabled' => $campaign['enabled'], 'threshold' => $campaign['threshold']];
+            foreach (self::textFields($kind) as $field => $label) {
+                $state[$kind][$field] = $campaign['texts'][$field] ?? null;
             }
         }
         $this->getSchema('form')?->fill($state);
+    }
+
+    /**
+     * The text fields of a kind: one per language, and a second set for an ongoing reminder (its two texts
+     * alternate). Field name (the key in the stored texts) => label.
+     *
+     * @return array<string, string>
+     */
+    public static function textFields(string $kind): array
+    {
+        $variants = in_array($kind, Reengagement::ONGOING, true) ? Reengagement::ONGOING_VARIANTS : 1;
+        $fields = [];
+        for ($variant = 0; $variant < $variants; $variant++) {
+            foreach (self::LOCALES as $locale => $language) {
+                $fields[$locale.Reengagement::variantSuffix($kind, $variant)] = $variants > 1 ? 'Text '.($variant + 1)." ({$language})" : "Text ({$language})";
+            }
+        }
+
+        return $fields;
     }
 
     /** [min, max] of a threshold. */
@@ -95,13 +129,13 @@ class ReengagementPage extends Page
 
     public function form(Schema $schema): Schema
     {
-        $sections = [
-            Section::make('General')->schema([
-                TextInput::make('min_interval_days')->label('Minimum days between two automatic messages to one member')
-                    ->helperText('Applies to the inactivity and new-profile messages. Allowed: 1–30.')
-                    ->required()->integer()->minValue(1)->maxValue(30),
-            ]),
-        ];
+        $general = [];
+        foreach (self::GENERAL as $field => [$setting, $label, $help]) {
+            [, $min, $max] = SettingsService::EDITABLE[$setting];
+            $general[] = TextInput::make($field)->label($label)->helperText("{$help} Allowed: {$min}–{$max}.")
+                ->required()->integer()->minValue($min)->maxValue($max);
+        }
+        $sections = [Section::make('General')->schema($general)];
         foreach (Reengagement::KINDS as $kind => [$unit]) {
             [$label, $help] = self::LABELS[$kind];
             $fields = [Toggle::make("{$kind}.enabled")->label('Enabled')];
@@ -110,9 +144,11 @@ class ReengagementPage extends Page
                 $fields[] = TextInput::make("{$kind}.threshold")->label($unit === 'hours' ? 'Hours without activity' : 'Days without activity')
                     ->helperText("Allowed: {$min}–{$max}.")->required()->integer()->minValue($min)->maxValue($max);
             }
-            foreach (self::LOCALES as $locale => $language) {
-                $fields[] = Textarea::make("{$kind}.{$locale}")->label("Text ({$language})")->rows(2)->maxLength(self::TEXT_MAX)
-                    ->placeholder((string) __('bot.reengage.'.$kind, [], $locale))
+            foreach (self::textFields($kind) as $field => $label) {
+                // "ru_2" is the Russian text of the second variant: bot.reengage.<kind>_2 in lang/ru.
+                [$locale, $variant] = explode('_', $field.'_');
+                $fields[] = Textarea::make("{$kind}.{$field}")->label($label)->rows(2)->maxLength(self::TEXT_MAX)
+                    ->placeholder((string) __('bot.reengage.'.$kind.($variant !== '' ? '_'.$variant : ''), [], $locale))
                     ->helperText('Empty = the default shown here. Plain text; the button is added automatically.');
             }
             $sections[] = Section::make($label)->description($help)->columns(2)->schema($fields)->collapsible();
@@ -132,7 +168,7 @@ class ReengagementPage extends Page
     public function content(Schema $schema): Schema
     {
         return $schema->components([
-            Section::make('Results')->description('Sent = delivered. Clicked = tapped the message\'s button. Returned = used the bot within '
+            Section::make('Results')->description('Sent = delivered. Failed = could not be delivered (Telegram refused it, or the member blocked the bot). Clicked = tapped the message\'s button. Returned = used the bot within '
                 .Reengagement::RETURN_WINDOW_DAYS.' days after the message. Registrations = completed within '.Reengagement::RETURN_WINDOW_DAYS
                 .' days after an incomplete-registration message. Counted on the day each happened.')
                 ->schema([
@@ -151,7 +187,7 @@ class ReengagementPage extends Page
         ]);
     }
 
-    /** @return array<string, array{sent: int, clicked: int, returned: int, registered: int}> */
+    /** @return array<string, array{sent: int, failed: int, clicked: int, returned: int, registered: int}> */
     public function stats(): array
     {
         $period = is_array($this->results) ? (int) ($this->results['period'] ?? 30) : 30;
@@ -161,7 +197,7 @@ class ReengagementPage extends Page
         $rows = [];
         foreach (array_keys(Reengagement::KINDS) as $kind) {
             $rows[$kind] = [];
-            foreach (['sent', 'clicked', 'returned', 'registered'] as $what) {
+            foreach (['sent', 'failed', 'clicked', 'returned', 'registered'] as $what) {
                 $rows[$kind][$what] = (int) ($counts["reengage_{$what}:{$kind}"] ?? 0);
             }
         }
@@ -179,11 +215,14 @@ class ReengagementPage extends Page
         $changes = [];
 
         $settings = app(SettingsService::class);
-        $interval = (int) ($state['min_interval_days'] ?? 0);
-        abort_if($interval < 1 || $interval > 30, 422);
-        if ($interval !== $settings->int('reengagement.min_interval_days')) {
-            $changes['min_interval_days'] = ['from' => $settings->int('reengagement.min_interval_days'), 'to' => $interval];
-            $settings->set('reengagement.min_interval_days', $interval, $admin->id);
+        foreach (self::GENERAL as $field => [$setting]) {
+            [, $min, $max] = SettingsService::EDITABLE[$setting];
+            $value = (int) ($state[$field] ?? 0);
+            abort_if($value < $min || $value > $max, 422);
+            if ($value !== $settings->int($setting)) {
+                $changes[$field] = ['from' => $settings->int($setting), 'to' => $value];
+                $settings->set($setting, $value, $admin->id);
+            }
         }
 
         DB::transaction(function () use ($state, $before, $admin, &$changes) {
@@ -196,11 +235,11 @@ class ReengagementPage extends Page
                     abort_if($threshold < $min || $threshold > $max, 422);
                 }
                 $texts = [];
-                foreach (array_keys(self::LOCALES) as $locale) {
-                    $text = trim((string) ($input[$locale] ?? ''));
+                foreach (array_keys(self::textFields($kind)) as $field) {
+                    $text = trim((string) ($input[$field] ?? ''));
                     abort_if(mb_strlen($text) > self::TEXT_MAX, 422);
                     if ($text !== '') {
-                        $texts[$locale] = $text;
+                        $texts[$field] = $text;
                     }
                 }
                 ksort($texts); // compared with the stored texts, whose key order PostgreSQL's jsonb does not keep

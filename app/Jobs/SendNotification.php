@@ -204,7 +204,10 @@ class SendNotification implements ShouldQueue
     private function finish(Notification $notification, string $status, ?string $error = null): void
     {
         $notification->update(['status' => $status, 'error' => $error, 'claimed_at' => null, 'sent_at' => $status === 'sent' ? now() : null]);
-
+        // Automatic messages that could not be delivered are counted (admin panel → Re-engagement).
+        if (($status === 'failed' || $error === 'bot_blocked') && in_array($notification->type, [NotificationType::Reengagement, NotificationType::LikeReceived], true)) {
+            app(Reengagement::class)->failed(Reengagement::kindOf($notification->type, $notification->payload ?? []));
+        }
     }
 
     /** @param  array<string, mixed>  $payload */
@@ -263,7 +266,7 @@ class SendNotification implements ShouldQueue
                     return null;
                 }
 
-                return [Html::e($engage->text($kind, $locale)), Keyboard::inline([[[$engage->buttonLabel($kind, $locale), 're:'.$notification->id]]])];
+                return [Html::e($engage->text($kind, $locale, (int) ($payload['variant'] ?? 0))), Keyboard::inline([[[$engage->buttonLabel($kind, $locale), 're:'.$notification->id]]])];
 
             case NotificationType::MatchCreated:
                 // The match notification is the hand-over to Telegram: photo, name, @username and one

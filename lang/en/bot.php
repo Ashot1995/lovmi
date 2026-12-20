@@ -280,8 +280,14 @@ return [
         'inactive_5' => '💜 Your soulmate might already be on Lovmi. Discover new people! ✨',
         'like' => '❤️ Someone liked you!',
         'new_profiles' => '✨ New connections are waiting for you!',
-        'registration' => '👋 Complete your registration and start meeting new people.',
+        'registration' => "👋 You haven't completed your Lovmi registration yet!\nContinue your registration, discover new people nearby, and maybe find someone special. ❤️",
         'inactive_10' => '💌 Maybe today is the day you meet your special someone.',
+        'ongoing_likes' => '❤️ Someone liked you while you were away. Come and see who!',
+        'ongoing_likes_2' => '💘 A like is still waiting for your answer on Lovmi.',
+        'ongoing_new_profiles' => '✨ New people have joined Lovmi since your last visit. Take a look!',
+        'ongoing_new_profiles_2' => '🌟 There are new profiles for you that you have not seen yet.',
+        'ongoing_discover' => '💜 It has been a while! There are people on Lovmi you have not met yet.',
+        'ongoing_discover_2' => '👋 We miss you on Lovmi. Someone interesting may be just a tap away.',
     ],
 
     'notify' => [

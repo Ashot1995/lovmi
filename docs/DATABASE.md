@@ -184,3 +184,11 @@ days after the message; a registration was completed within 7 days after the reg
 `metric_counters` (`reengage_sent:<kind>`, `reengage_clicked:<kind>`, `reengage_returned:<kind>`,
 `reengage_registered:registration`), which hold no member identifiers and outlive the 30-day notification prune.
 The minimum gap between two automatic messages is the setting `reengagement.min_interval_days` (default 2).
+
+Ongoing reminders (migration 2026_12_20_000001, additive): the key CHECK also allows `ongoing_likes`,
+`ongoing_new_profiles` and `ongoing_discover` (rows without a threshold). Their `texts` hold two texts per
+language: `en`, `ru`, `hy` and `en_2`, `ru_2`, `hy_2`. The schedule is the settings
+`reengagement.ongoing_start_days` (default 14) and `reengagement.ongoing_repeat_days` (default 30) plus
+`reengagement_ongoing_gaps_days` in config. New counter `reengage_failed:<kind>` (all kinds): Telegram refused
+the message or the member has blocked the bot. `notifications.payload` of an ongoing reminder also carries
+`step` and `variant`.
